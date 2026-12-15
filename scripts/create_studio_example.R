@@ -16,6 +16,6 @@ ls <- pc_layout_defaults();ls$title <- 'Treatment response: observations, fits a
 rects <- pc_layout_rects(ls);rects[['D2:V1']]$h <- 98;rects[['D1:V3']]$h <- 98
 ls$arrangement <- 'manual';ls$positions <- jsonlite::toJSON(rects,auto_unbox=TRUE,digits=10)
 active <- 'D2';sh <- book[[active]]
-p <- pc_project(pc_read_text(sh$data_tsv,'\t'),sh$settings,book,active,ls,'Figure studio — RDataCraft 0.7')
+p <- pc_project(pc_read_text(sh$data_tsv,'\t'),sh$settings,book,active,ls,'Figure studio — RDataCraft 0.7.1')
 pc_write_project(p,'examples/Figure studio.rdatacraft')
 cat('Created schema',p$schema_version,'studio example with',length(book),'data tables.\n')

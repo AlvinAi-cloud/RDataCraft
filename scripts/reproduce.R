@@ -1,4 +1,4 @@
-# RDataCraft v0.7 • Run from the extracted folder with Rscript --vanilla reproduce.R.
+# RDataCraft v0.7.1 • Run from the extracted folder with Rscript --vanilla reproduce.R.
 # Inspect this folder's code before running it. No installation or network access is required
 # by the preset engine once the packages listed in packages.txt are installed.
 options(encoding="UTF-8",device=function(...) grDevices::pdf(file=NULL,...))

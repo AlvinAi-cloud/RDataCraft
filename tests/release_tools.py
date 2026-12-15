@@ -448,6 +448,7 @@ with tempfile.TemporaryDirectory() as temporary:
                 if payload is not None:
                     if 'body' in payload:
                         assert 'Figure settings \u2192 XY lines & fitted curves' in payload['body']
+                        assert 'First pasted row \u2192 Column names' in payload['body'] and '\u2318V' in payload['body']
                         assert payload['body'] == (root/'artifacts/release-notes.md').read_bytes().decode('utf-8')
                     if payload.get('draft') is False:
                         assert state['assets_checked'] and state['tag']

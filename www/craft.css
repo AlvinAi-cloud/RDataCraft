@@ -133,7 +133,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .data-card table.dataTable tbody td:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
 .grid-paste-tools {display:flex;align-items:center;justify-content:space-between;gap:10px 20px;flex-wrap:wrap;margin:12px 0;font-size:12.584px;color:var(--accent-strong)}
 .grid-paste-tools label {display:flex;align-items:center;gap:7px;color:var(--ink);cursor:pointer}
-.grid-paste-tools input {accent-color:var(--accent);width:16px;height:16px}
+.grid-paste-tools select {font:inherit;font-weight:500;color:var(--ink);background:white;border:1px solid #b9cec4;border-radius:6px;padding:5px 8px;cursor:pointer}
+.grid-paste-tools label {margin:0}
+.data-card table.dataTable tbody td.grid-pasted:not(.grid-anchor) {background:#e5f4ee!important;color:#164737}
+.grid-clipboard-target {position:fixed;top:0;left:-10000px;width:1px;height:1px;opacity:0;pointer-events:none}
 .data-card .dataTables_scrollBody table.dataTable thead th { padding-top: 0 !important; padding-bottom: 0 !important; border: 0 !important; height: 0 !important; line-height: 0 !important; }
 .inline-note { background: var(--surface-soft); }
 .data-toolbar { grid-template-columns: 1fr 1.4fr 1.3fr; gap: 18px; }
@@ -391,6 +394,8 @@ body[data-runtime="desktop"] .welcome-prism {display:none}
 #data_grid .dataTables_scrollBody {min-height:180px;overscroll-behavior:contain;scrollbar-gutter:stable}
 #data_grid table.dataTable {border-collapse:separate!important;border-spacing:0;width:100%}
 #data_grid table.dataTable tbody td {position:relative;min-width:120px;padding:8px 12px!important;border-bottom:1px solid #dce5e9;border-right:1px solid #dce5e9;white-space:nowrap}
+/* Keep empty rows as easy to hit as populated ones without adding data. */
+#data_grid table.dataTable tbody td:empty::after {content:"\00a0";visibility:hidden}
 #data_grid table.dataTable tbody td:first-child {padding-left:56px!important}
 #data_grid td[data-row-number]::before {content:attr(data-row-number);position:absolute;left:0;top:0;bottom:0;width:40px;display:flex;align-items:center;justify-content:center;background:#edf2f5;color:#647782;border-right:1px solid #cbd7df;font-size:11px;pointer-events:none}
 #data_grid td.grid-anchor {box-shadow:inset 0 0 0 2px var(--accent);outline:none;background:#eaf5ef}

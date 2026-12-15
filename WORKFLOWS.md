@@ -9,7 +9,10 @@ GPL-3.0. Third-party notices remain in `licenses/`.
 1. Create or open a study. New study opens an independent desktop window
    on Mac, Windows and Ubuntu. Each study has its own data and save state.
 2. Add a named worksheet with a table structure matching the experimental design.
-   Paste directly into a selected cell; click study, table or column names to edit.
+   Copy a block of Excel cells and paste with **⌘V** or **Ctrl+V** at the top-left
+   destination. Text headings above measurements are recognized at row 1.
+   **First pasted row** overrides this for one paste. **Undo** restores the whole
+   range, including its headings. Click study, table or column names to edit.
 3. Choose an analysis compatible with the table. Review experimental units,
    matching, exclusions, assumptions and multiple-comparison correction.
 4. Inspect the linked graph and diagnostics. Add linked views to compare supported

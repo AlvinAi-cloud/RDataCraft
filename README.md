@@ -11,7 +11,11 @@ The Ubuntu `.deb` installs its compatible R 4.3 engine through Ubuntu’s packag
 manager and includes the app’s R package library; no manual R setup is needed.
 Scientific calculations run locally.
 
-**RDataCraft v0.7** adds background fitting, study recovery, model checks,
+**RDataCraft v0.7.1** lets you paste a rectangular range directly from Excel.
+Click a destination cell and press **⌘V** or **Ctrl+V**. The table grows to fit
+and highlights the pasted cells. One Undo restores the original range and headings.
+
+RDataCraft includes background fitting, study recovery, model checks,
 curve comparisons, mixed-effects analysis, reviewed outlier flags, interpolation
 and bootstrap intervals. **Export reproducible R analysis** saves the input,
 R code, settings, versions and outputs together. Review the data before sharing.
@@ -21,7 +25,7 @@ Studies with matched comparisons at individual X values require v0.7 or later.
 Analysis → Parameter constraints supports fixed values, bounds and
 group-specific overrides. Choose independent fits or joint shared/global fitting
 while keeping curves together on one graph. A three-parameter dose-response model
-fixes the Hill coefficient at +1. In v0.7, constraints and results use the
+fixes the Hill coefficient at +1. Constraints and results use the
 same standard Hill coefficient, and fixed-Hill fits can retry from the measured
 dose range. The AI Assistant handles large requests, recovers from timeouts
 and starts a fresh conversation when the account, provider or model changes.
@@ -92,8 +96,12 @@ P-value labels, independently of fitted curves.
 
 ## Start a study
 
-1. Choose **Create… → Data table**, then choose a table type. Paste directly into
-   a selected grid cell; use the header option when copying column names.
+1. Choose **Create… → Data table**, then choose a table type. Copy a range
+   in Excel, click the first destination cell and press **⌘V** or **Ctrl+V**.
+   The grid expands and highlights the pasted range. Row 1 recognizes clear text
+   headings above numeric data. For a one-time override, choose **First pasted
+   row → Data** or **Column names**. Use **Column names** for headings in
+   Multiple variables tables, where automatic mode keeps all rows as data.
 2. Click the study title or table name to rename it. Choose **Analyze** and select
    a method appropriate for the study design.
 3. Review estimates, intervals, assumptions and diagnostics. Format the linked
@@ -271,7 +279,7 @@ Prepare an upload without publishing:
 
 ```sh
 python3 scripts/prepare_github.py
-python3 scripts/preflight.py --source dist/RDataCraft-0.7-GitHub
+python3 scripts/preflight.py --source dist/RDataCraft-0.7.1-GitHub
 ```
 
 Use the generated **source folder contents**, rather than the entire development

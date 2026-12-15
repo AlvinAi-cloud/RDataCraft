@@ -178,7 +178,7 @@ ui <- fluidPage(
                 div(class = "inspector-foot", "Tip: choose your test in Analysis. Figures and results update together.")))),
           tabPanel("Data", value = "data",
             div(class = "page-heading", div(div(class = "eyebrow", "START WITH YOUR OBSERVATIONS"), h1(uiOutput("data_heading", inline = TRUE)),
-              p("Click column names to rename them. Select a cell and press ⌘V (Mac) or Ctrl+V (Windows) to paste; double-click a cell to edit."))),
+              p("Copy a range in Excel, click the first destination cell and press ⌘V or Ctrl+V. The table expands automatically."))),
             div(class = "data-toolbar card-surface",
               selectInput("layout", "Table layout", setNames(unname(pc_layouts()), sub(" ·.*", "", names(pc_layouts())))),
               fileInput("import_data", "Import data", accept = c(".csv", ".tsv", ".txt", ".xlsx"), buttonLabel = "Choose file", placeholder = "CSV, TSV or Excel"),
@@ -191,7 +191,11 @@ ui <- fluidPage(
                   uiOutput("data_note"),
                   div(class = "grid-paste-tools",
                     span(id = "grid_selection", role = "status", `aria-live` = "polite", "Select a cell to paste"),
-                    tags$label(tags$input(id = "grid_paste_headers", type = "checkbox"), " First pasted row contains column names")),
+                    tags$label("First pasted row",
+                      tags$select(id = "grid_paste_headers", title = "Use Auto-detect for text headings above measurements in row 1. An override applies to the next paste.",
+                        tags$option(value = "auto", "Auto-detect"),
+                        tags$option(value = "data", "Data"),
+                        tags$option(value = "headers", "Column names")))),
                   DT::DTOutput("data_grid")),
             div(class = "card-surface transform-card", h3("Transform observations into a new worksheet"),
                 p("The source worksheet is preserved. Choose which measurements change; labels and unselected columns remain unchanged."),
@@ -202,7 +206,7 @@ ui <- fluidPage(
                   conditionalPanel("input.transform_kind === 'percent_control' && input.layout === 'column'",selectInput("transform_control", "Control column", c("Control", "Treatment A", "Treatment B"))),
                   div(class="transform-action", actionButton("apply_transform", "Create transformed worksheet", class = "btn-outline-secondary")))),
             tags$details(class = "card-surface paste-card", tags$summary("Advanced: replace the entire table from text"),
-                p("Include a header row and follow the table-format guide above. Use a new worksheet template to start a different experiment type."),
+                p("To paste a range from Excel, click a cell in the table above. Use this box only to replace every row and column. Include column names in the first row."),
                 textAreaInput("paste_data", NULL, placeholder = "Control\tTreatment\n8.4\t12.6\n9.7\t14.2", rows = 6, width = "100%"),
                 selectInput("paste_delimiter","Text format",c("Detect CSV or tabs"="auto","Tab separated"="\t","Comma separated (CSV)"=",","Semicolon separated"=";")),
                 actionButton("apply_paste", "Replace table with pasted data", class = "btn-primary",onclick="Shiny.setInputValue('paste_data', document.getElementById('paste_data').value, {priority:'event'});"),
@@ -285,7 +289,7 @@ ui <- fluidPage(
                 fileInput("open_project", "Project file", accept = c(".rdcraft", ".rdatacraft", ".json", ".plotcraft"), placeholder = "Choose a RDataCraft project"),
                 downloadButton("save_project_copy", "Save current project", class = "btn-primary")),
               div(class = "card-surface", h3("About this version"),
-                  p("RDataCraft v0.7 · Scientific plotting and statistics"),
+                  p("RDataCraft v0.7.1 · Scientific plotting and statistics"),
                   p("R-powered data analysis and publication-ready figures for Mac and Windows."),
                   p("Six table types including PCA, named worksheets, matched and independent group tests, factorial ANOVA, correlation, dose-response fitting, survival analysis, categorical tests, diagnostic graphs, and reproducible reports."),
                   p("Treat each row as an independent experimental unit unless using a paired test. Technical replicates must not be counted as independent biological replicates."),
@@ -334,7 +338,14 @@ server <- function(input, output, session) {
   data_history <- reactiveVal(list())
   history_layout <- reactiveVal(list())
   current_layout <- function() {target <- isolate(restoring_settings()); if (is.null(target)) isolate(input$layout) else target$layout}
-  sync_header_refs <- function(before,after) {
+  sync_header_refs <- function(before, after, label) {
+    # Pasting may rename existing columns and append new ones in one edit.
+    # Remap the common columns on paste and on both history directions.
+    if (identical(label, "paste cells") && ncol(before) != ncol(after)) {
+      shared <- seq_len(min(ncol(before), ncol(after)))
+      before <- before[shared]
+      after <- after[shared]
+    }
     if(ncol(before)!=ncol(after) || identical(names(before),names(after)) || setequal(names(before),names(after))) return()
     all<-isolate(view_book())
     for(id in names(all)) all[[id]]$settings<-pc_rename_header_settings(all[[id]]$settings,before,after)
@@ -342,10 +353,15 @@ server <- function(input, output, session) {
   }
   commit_data <- function(tab, label) {
     tab <- pc_check_table(tab)
-    if (identical(pc_table_text(tab), pc_table_text(isolate(raw())))) return(invisible(FALSE))
+    candidate <- pc_table_text(tab)
+    previous <- pc_table_text(isolate(raw()))
+    if (identical(candidate, previous)) return(invisible(FALSE))
+    # Include untouched cells, quotes and headings in the same limit as pc_read_text.
+    if (nchar(candidate) > 5e6)
+      stop("This edit would exceed the saved table limit of 5 million characters. Split the data across worksheets.", call. = FALSE)
     all <- isolate(data_history()); id <- isolate(active_sheet())
-    all[[id]] <- pc_history_record(all[[id]], pc_table_text(isolate(raw())), label, current_layout())
-    sync_header_refs(isolate(raw()),tab)
+    all[[id]] <- pc_history_record(all[[id]], previous, label, current_layout())
+    sync_header_refs(isolate(raw()), tab, label)
     document_open(TRUE)
     data_history(all); raw(tab)
     invisible(TRUE)
@@ -354,7 +370,7 @@ server <- function(input, output, session) {
     all <- isolate(data_history()); id <- isolate(active_sheet())
     result <- pc_history_step(all[[id]], pc_table_text(isolate(raw())), direction, current_layout())
     if (is.null(result)) return()
-    sync_header_refs(isolate(raw()),result$table)
+    sync_header_refs(isolate(raw()), result$table, result$label)
     all[[id]] <- result$history; data_history(all); raw(result$table)
   }
   observeEvent(input$undo_data, tryCatch(step_data("undo"), error = notify_error))
@@ -395,7 +411,8 @@ server <- function(input, output, session) {
   notify_error <- function(e) showNotification(conditionMessage(e), type = "error", duration = 10)
   grid_identity <- reactive({
     target <- restoring_settings(); layout <- if (is.null(target)) input$layout else target$layout
-    list(sheet = active_sheet(), token = digest::digest(list(raw(), active_sheet(), layout, grid_generation()), algo = "xxhash64"))
+    list(sheet = active_sheet(), generation = grid_generation(), blank = all(is.na(raw())),
+         token = digest::digest(list(raw(), active_sheet(), layout, grid_generation()), algo = "xxhash64"))
   })
   observeEvent(input$grid_paste, {
     paste <- input$grid_paste
@@ -403,12 +420,19 @@ server <- function(input, output, session) {
       identity <- grid_identity()
       if (!identical(paste$sheet, identity$sheet) || !identical(paste$token, identity$token))
         stop("The table changed before the paste arrived. Select a cell and paste again.")
-      tab <- pc_paste_cells(raw(), paste$text, paste$row, paste$column, current_layout(), isTRUE(paste$headers))
-      commit_data(tab, "paste cells")
-      session$sendCustomMessage("rdatacraft-paste-result", list(ok = TRUE, message = "Pasted cells. Undo restores the previous table."))
+      block <- pc_grid_paste(raw(), paste$text, paste$row, paste$column, current_layout(),
+                             if (is.null(paste$headers)) "auto" else paste$headers)
+      changed <- commit_data(block$table, "paste cells")
+      message <- sprintf("Pasted %d %s × %d %s%s", block$rows, if (block$rows == 1L) "row" else "rows",
+                         block$columns, if (block$columns == 1L) "column" else "columns",
+                         if (block$headers) " · Column names included" else "")
+      if (!changed) message <- "These cells already match the clipboard."
+      session$sendCustomMessage("rdatacraft-paste-result", list(ok = TRUE, message = message,
+        sheet = identity$sheet, generation = identity$generation, token = grid_identity()$token,
+        row = paste$row, column = paste$column, rows = block$rows, columns = block$columns))
     }, error = function(e) {
       notify_error(e)
-      session$sendCustomMessage("rdatacraft-paste-result", list(ok = FALSE, message = paste("Paste rejected:", conditionMessage(e))))
+      session$sendCustomMessage("rdatacraft-paste-result", list(ok = FALSE, sheet = paste$sheet, generation = paste$generation, message = paste("Paste rejected:", conditionMessage(e))))
     })
   })
   replacement_message <- reactiveVal("Paste a header row and measurements, then replace. Undo restores the previous table.")

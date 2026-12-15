@@ -5,18 +5,54 @@
   window.addEventListener("beforeunload", e => { if (!native && documentDirty) { e.preventDefault(); e.returnValue = ""; } });
   const input = (name, value) => Shiny.setInputValue(name, { ...value, nonce: Date.now() }, { priority: "event" });
 
-  let grid = null, anchor = null, pastePending = false;
+  let grid = null, anchor = null, pastePending = null, pasted = null;
+  let gridArmed = false, clipboardTarget = null;
   const gridScroll = new Map();
   function gridStatus(message) { const el = document.getElementById("grid_selection"); if (el) el.textContent = message; }
+  function selectedCell() {
+    if (!grid || anchor?.sheet !== grid.sheet) return null;
+    return grid.table.table().body().rows[anchor.row - 1]?.cells[anchor.column - 1];
+  }
+  function gridIsOpen() {
+    return document.body.classList.contains("document-open") && document.querySelector("#nav_data.active") &&
+      !document.querySelector("dialog[open],.modal.show,.modal.in,.shiny-modal");
+  }
+  function canPaste() {
+    const target = document.activeElement, cell = selectedCell();
+    if (!cell?.isConnected || !cell.clientWidth || !gridIsOpen()) return false;
+    return cell.contains(target) || (gridArmed && (target === document.body || target === clipboardTarget));
+  }
+  function clearRange() {
+    if (!pasted) return;
+    pasted = null;
+    document.querySelectorAll("#data_grid td.grid-pasted").forEach(td => td.classList.remove("grid-pasted"));
+  }
+  function markRange() {
+    if (!pasted || pasted.token !== grid?.token || pasted.sheet !== grid.sheet) return;
+    const cell = selectedCell();
+    if (!cell?.isConnected || cell.classList.contains("grid-pasted")) return;
+    const rows = grid.table.table().body().rows;
+    for (let r = pasted.row - 1; r < pasted.row - 1 + pasted.rows; r++) {
+      const cells = rows[r]?.cells;
+      if (!cells) break;
+      for (let c = pasted.column - 1; c < pasted.column - 1 + pasted.columns; c++)
+        cells[c]?.classList.add("grid-pasted");
+    }
+    gridStatus(pasted.message);
+  }
   function selectCell(cell, focus = true) {
     if (!grid) return;
     const index = grid.table.cell(cell).index();
     if (!index) return;
     // Ordering, filtering and paging are disabled: each row keeps its source index.
+    if (anchor?.row !== index.row + 1 || anchor?.column !== index.column + 1) clearRange();
     anchor = {sheet: grid.sheet, row: index.row + 1, column: index.column + 1};
     document.querySelectorAll("#data_grid td.grid-anchor").forEach(el => {el.classList.remove("grid-anchor"); el.tabIndex = -1;});
     cell.classList.add("grid-anchor"); cell.tabIndex = 0;
-    gridStatus(`Row ${anchor.row} · Column ${anchor.column} — ⌘V / Ctrl+V to paste`);
+    if (focus) gridArmed = true;
+    gridStatus(pasted?.token === grid.token ? pasted.message :
+      "Row " + anchor.row + " · Column " + anchor.column + " · " +
+      (/Mac/.test(navigator.platform) ? "⌘V" : "Ctrl+V") + " to paste");
     if (focus && !cell.querySelector("input,textarea")) {
       cell.focus({preventScroll: true});
       revealGridCell(cell);
@@ -44,7 +80,9 @@
     else if (current.top < frame.top) content.scrollTop -= Math.ceil(frame.top - current.top) + 10;
   }
   function pasteGrid(text) {
-    if (!grid || !anchor || anchor.sheet !== grid.sheet || !document.querySelector("#nav_data.active")) return false;
+    if (!canPaste()) return false;
+    // A settings refresh may redraw an unchanged table. Use the server's
+    // sheet/token check to reject stale data, even mid-redraw.
     if (pastePending) {gridStatus("Finishing the previous paste…"); return true;}
     // Discard an uncommitted inline editor before applying the rectangular block.
     // Removing its blur listener prevents an extra cell edit racing the paste.
@@ -54,16 +92,28 @@
     });
     const scroller = grid.table.table().container().querySelector(".dataTables_scrollBody");
     if (scroller) gridScroll.set(grid.sheet, {top: scroller.scrollTop, left: scroller.scrollLeft});
-    pastePending = true; gridStatus("Pasting cells…");
-    input("grid_paste", {sheet: grid.sheet, token: grid.token, row: anchor.row, column: anchor.column,
-      text, headers: document.getElementById("grid_paste_headers").checked});
+    clearRange();
+    pastePending = {...anchor, generation: grid.generation};
+    gridArmed = true;
+    selectedCell()?.focus({preventScroll: true});
+    gridStatus("Pasting cells…");
+    input("grid_paste", {...pastePending, token: grid.token, text,
+      headers: document.getElementById("grid_paste_headers").value});
     return true;
   }
   window.RDataCraftGrid = {
     bind(table, identity) {
       grid?.disconnect?.();
+      const newStudy = grid?.generation !== identity.generation;
+      if (newStudy) gridScroll.clear();
+      if (newStudy || grid?.sheet !== identity.sheet) {
+        anchor = pastePending = pasted = null;
+        gridArmed = false;
+        document.getElementById("grid_paste_headers").value = "auto";
+      }
       grid = {table, ...identity};
-      if (anchor?.sheet !== grid.sheet) {anchor = null; gridStatus("Select a cell to paste");}
+      if (pasted && pasted.token !== grid.token) pasted = null;
+      if (!anchor) gridStatus("Click a cell to paste");
       const scroller = table.table().container().querySelector(".dataTables_scrollBody");
       if (!scroller) return;
       let frame = null, drawing = false;
@@ -79,11 +129,22 @@
           scroller.scrollTop = position.top;
           scroller.scrollLeft = position.left;
         }
-        if (anchor?.sheet !== grid.sheet) return;
-        const row = table.table().body().rows[anchor.row-1];
-        const cell = row?.cells[anchor.column-1];
-        if (!cell || cell.classList.contains("dataTables_empty")) return;
-        if (!cell.classList.contains("grid-anchor")) selectCell(cell,false);
+        if (!anchor && grid.blank) {
+          anchor = {sheet: grid.sheet, row: 1, column: 1};
+          gridArmed = true;
+        }
+        if (!anchor) return;
+        const cell = selectedCell();
+        if (!cell || cell.classList.contains("dataTables_empty")) {
+          anchor = null;
+          gridArmed = false;
+          gridStatus("Click a cell to paste");
+          return;
+        }
+        if (!cell.classList.contains("grid-anchor")) selectCell(cell, false);
+        if (gridArmed && document.activeElement === document.body && gridIsOpen())
+          cell.focus({preventScroll: true});
+        markRange();
         revealGridCell(cell);
       }
       function draw() {
@@ -125,9 +186,11 @@
       field.addEventListener("keydown",e=>{e.stopPropagation();if(e.key==="Enter" || e.key==="Escape"){e.preventDefault();cancel=e.key==="Escape";finish();}});
       field.addEventListener("blur",finish);button.replaceChildren(field);field.focus();field.select();
     },
-    pasteNative(text) {
-      if (!document.activeElement?.closest("#data_grid") || document.activeElement?.closest(".column-name-editor")) return false;
-      return pasteGrid(text);
+    canPaste,
+    pasteNative: pasteGrid,
+    noText() {
+      if (document.activeElement === clipboardTarget) selectedCell()?.focus({preventScroll: true});
+      gridStatus("Copy cells or text before pasting.");
     }
   };
 
@@ -261,17 +324,52 @@
     });
     document.addEventListener("click", event => {
       const cell = event.target.closest("#data_grid tbody td");
-      if (cell && !event.target.matches("input,textarea")) selectCell(cell);
+      if (cell && !event.target.matches("input,textarea")) {clearRange(); selectCell(cell);}
+    });
+    document.getElementById("grid_paste_headers").addEventListener("change", () => {
+      const cell = selectedCell();
+      if (cell) {clearRange(); selectCell(cell);}
     });
     document.addEventListener("focusin", event => {
+      if (event.target === clipboardTarget) return;
       const cell = event.target.closest("#data_grid tbody td");
+      gridArmed = !!cell;
       if (cell) selectCell(cell, false);
     });
     document.addEventListener("paste", event => {
-      if (!event.target.closest("#data_grid") || event.target.closest(".column-name-editor") || !event.clipboardData) return;
-      if (pasteGrid(event.clipboardData.getData("text/plain"))) event.preventDefault();
+      if (!event.clipboardData || !canPaste()) return;
+      const data = event.clipboardData, formats = Array.from(data.types || []);
+      // Never interpret an image or a file as an empty measurement.
+      event.preventDefault();
+      const tsv = data.getData("text/tab-separated-values");
+      const text = tsv || data.getData("text/plain");
+      if (text || formats.includes("text/plain") || formats.includes("text/tab-separated-values"))
+        pasteGrid(text);
+      else window.RDataCraftGrid.noText();
     });
     document.addEventListener("keydown", event => {
+      // Some web views only dispatch a paste event to an editable target.
+      // Keep the system shortcut intact and consume only the resulting event.
+      if (!event.metaKey && ((event.ctrlKey && event.key.toLowerCase() === "v") ||
+          (event.shiftKey && event.key === "Insert")) && !event.altKey && !clipboardTarget &&
+          (event.target === document.body || event.target.matches("#data_grid td")) && canPaste()) {
+        const target = document.createElement("textarea"), cell = selectedCell();
+        target.tabIndex = -1;
+        target.className = "grid-clipboard-target";
+        target.setAttribute("aria-label", "Paste into selected cells");
+        clipboardTarget = target;
+        const cleanup = () => {
+          if (clipboardTarget !== target) return;
+          if (document.activeElement === target && cell.isConnected) cell.focus({preventScroll: true});
+          target.remove();
+          clipboardTarget = null;
+        };
+        target.addEventListener("paste", () => setTimeout(cleanup, 0), {once:true});
+        document.body.appendChild(target);
+        target.focus({preventScroll: true});
+        setTimeout(cleanup, 1000);
+        return;
+      }
       if (!grid || !event.target.matches("#data_grid td")) return;
       const moves = {ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1]};
       const move = moves[event.key]; if (!move || event.metaKey || event.ctrlKey) return;
@@ -282,7 +380,17 @@
       if (cell) {event.preventDefault(); selectCell(cell);}
     });
     Shiny.addCustomMessageHandler("rdatacraft-paste-result", result => {
-      pastePending = false; gridStatus(result.message);
+      const request = pastePending;
+      if (!request || request.sheet !== result.sheet || request.generation !== result.generation) return;
+      pastePending = null;
+      if (result.ok) document.getElementById("grid_paste_headers").value = "auto";
+      if (request.row !== anchor?.row || request.column !== anchor.column) return;
+      gridStatus(result.message);
+      if (result.ok) {
+        // The Shiny response can arrive before or after DataTables redraws.
+        pasted = result;
+        markRange();
+      }
     });
     function revealCurrentSheet() {
       const navigator = document.getElementById("project_navigator");

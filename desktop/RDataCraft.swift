@@ -429,11 +429,20 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         // Read the system clipboard only in response to the user's Paste action.
         // Text fields elsewhere continue through the native responder chain.
         Task { @MainActor in
-            let inGrid = try? await webView.evaluateJavaScript("!!document.activeElement?.closest('#data_grid') && !!document.querySelector('#nav_data.active')")
-            if inGrid as? Bool == true, let text = NSPasteboard.general.string(forType: .string),
-               let data = try? JSONSerialization.data(withJSONObject: [text]), let json = String(data: data, encoding: .utf8),
-               let consumed = try? await webView.evaluateJavaScript("window.RDataCraftGrid.pasteNative((\(json))[0])"), consumed as? Bool == true { return }
-            if inGrid as? Bool != true, let text = NSPasteboard.general.string(forType: .string),
+            let inGrid = try? await webView.evaluateJavaScript("window.RDataCraftGrid?.canPaste() === true")
+            if inGrid as? Bool == true {
+                let clipboard = NSPasteboard.general
+                // Excel can expose the cell block separately from its display text.
+                guard let text = clipboard.string(forType: .tabularText) ?? clipboard.string(forType: .string),
+                      let data = try? JSONSerialization.data(withJSONObject: [text]),
+                      let json = String(data: data, encoding: .utf8) else {
+                    _ = try? await webView.evaluateJavaScript("window.RDataCraftGrid.noText()")
+                    return
+                }
+                _ = try? await webView.evaluateJavaScript("window.RDataCraftGrid.pasteNative((\(json))[0])")
+                return
+            }
+            if let text = NSPasteboard.general.string(forType: .string),
                let data = try? JSONSerialization.data(withJSONObject: [text]), let json = String(data: data, encoding: .utf8),
                let consumed = try? await webView.evaluateJavaScript("window.RDataCraftDesktop.pasteText((\(json))[0])"), consumed as? Bool == true { return }
             if window.firstResponder?.tryToPerform(#selector(NSText.paste(_:)), with: self) != true {
@@ -618,7 +627,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         return ready
     }
     @objc func about() {
-        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "RDataCraft", .applicationVersion: "v0.7", .credits: NSAttributedString(string: "Scientific plotting and statistics\nR-powered data analysis and publication-ready figures.\nAvailable for Mac, Windows and Ubuntu.")])
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "RDataCraft", .applicationVersion: "v0.7.1", .credits: NSAttributedString(string: "Scientific plotting and statistics\nR-powered data analysis and publication-ready figures.\nAvailable for Mac, Windows and Ubuntu.")])
     }
     @objc func showExamples() { send(["type":"examples"]) }
     @objc func showHelp() {
@@ -740,12 +749,25 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         } ?? []
         var lastClipboardChange = clipboard.changeCount
         defer { if clipboard.changeCount == lastClipboardChange { clipboard.clearContents(); if !savedItems.isEmpty { clipboard.writeObjects(savedItems) } } }
-        func nativePaste(_ text: String) throws {
-            clipboard.clearContents(); clipboard.setString(text, forType: .string); lastClipboardChange = clipboard.changeCount
+        func nativePaste(_ text: String, type: NSPasteboard.PasteboardType = .string) throws {
+            clipboard.clearContents(); clipboard.setString(text, forType: type); lastClipboardChange = clipboard.changeCount
             guard let menu = NSApp.mainMenu?.items.first(where: { $0.submenu?.title == "Edit" })?.submenu,
                   let item = menu.items.first(where: { $0.title == "Paste" }), let action = item.action,
                   NSApp.sendAction(action, to: item.target, from: item) else { throw HostError.failed("Native Paste menu failed.") }
         }
+        try await waitUntil("document.querySelector('#data_grid tbody td.grid-anchor') && window.RDataCraftGrid.canPaste()")
+        try nativePaste("Control\tLow dose\tHigh dose\r\n0\t2.5\t3\r\n4\t\t6\r\n7\t8\t9")
+        try await waitUntil("document.querySelectorAll('#data_grid td.grid-pasted').length === 9 && document.querySelector('#data_grid .dataTables_scrollHead th:nth-child(3)')?.textContent.trim() === 'High dose' && document.querySelector('#data_grid tbody tr:nth-child(2) td:nth-child(2)')?.textContent === '' && document.querySelector('#data_grid tbody td')?.textContent === '0' && document.activeElement.matches('#data_grid td.grid-anchor')")
+        _ = try await webView.evaluateJavaScript("document.querySelectorAll('.shiny-notification').forEach(el=>el.remove()); null")
+        try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("excel-paste.png"))
+        _ = try await webView.evaluateJavaScript("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'v',ctrlKey:true,bubbles:true})); const imageOnly=new DataTransfer();imageOnly.setData('text/html','<img>');document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:imageOnly,bubbles:true,cancelable:true}));null")
+        try await waitUntil("document.activeElement.matches('#data_grid td.grid-anchor') && !document.querySelector('.grid-clipboard-target') && document.getElementById('grid_selection').textContent.includes('Copy cells or text') && document.querySelector('#data_grid tbody td').textContent === '0'")
+        try nativePaste("8\t9\r\n10\t11\r\n", type: .tabularText)
+        try await waitUntil("document.querySelectorAll('#data_grid td.grid-pasted').length === 4 && document.querySelector('#data_grid tbody td')?.textContent === '8' && document.querySelector('#data_grid tbody td:nth-child(3)')?.textContent === '3'")
+        undoEdit()
+        try await waitUntil("document.querySelector('#data_grid tbody td')?.textContent === '0' && document.querySelectorAll('#data_grid td.grid-pasted').length === 0")
+        undoEdit()
+        try await waitUntil("document.querySelector('#data_grid tbody td')?.textContent === '' && document.querySelectorAll('#data_grid tbody tr:first-child td').length === 2")
         _ = try await webView.evaluateJavaScript("document.querySelector('#data_grid tbody td').click()")
         try await waitUntil("document.activeElement?.matches('#data_grid td.grid-anchor') === true")
         try nativePaste("10\t20\r\n30\t40\r\n")
@@ -754,10 +776,10 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         try await waitUntil("document.querySelector('#data_grid tbody td')?.textContent === '' && !document.getElementById('redo_data').disabled")
         redoEdit()
         try await waitUntil("document.querySelector('#data_grid tbody td')?.textContent === '10'")
-        _ = try await webView.evaluateJavaScript("document.getElementById('grid_paste_headers').checked=true; document.querySelector('#data_grid tbody td').click()")
+        _ = try await webView.evaluateJavaScript("document.getElementById('grid_paste_headers').value='headers'; document.querySelector('#data_grid tbody td').click()")
         try nativePaste("Vehicle\tDrug\n" + (1...30).map { "\($0)\t\($0 * 2)" }.joined(separator: "\n"))
         try await waitUntil("document.querySelector('#data_grid .dataTables_scrollHead th')?.textContent.trim() === 'Vehicle' && document.querySelector('#data_grid .dataTables_info')?.textContent.includes('30 entries') === true")
-        _ = try await webView.evaluateJavaScript("document.getElementById('grid_paste_headers').checked=false; document.querySelector('#data_grid tbody tr:nth-child(14) td:nth-child(2)').scrollIntoView({block:'nearest'}); null")
+        _ = try await webView.evaluateJavaScript("if (document.getElementById('grid_paste_headers').value !== 'auto') throw new Error('Header mode did not reset'); document.querySelector('#data_grid tbody tr:nth-child(14) td:nth-child(2)').scrollIntoView({block:'nearest'}); null")
         try await waitUntil("document.querySelectorAll('#data_grid tbody tr').length === 30 && document.querySelector('#data_grid .dataTables_paginate') === null")
         _ = try await webView.evaluateJavaScript("document.querySelector('#data_grid tbody tr:nth-child(14) td:nth-child(2)').click()")
         try await waitUntil("document.getElementById('grid_selection').textContent.includes('Row 14 · Column 2')")
@@ -769,7 +791,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         _ = try await webView.evaluateJavaScript("document.querySelector('#data_grid tbody tr:nth-child(12) td:nth-child(2)').click();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}))")
         try await waitUntil("document.getElementById('grid_selection').textContent.includes('Row 13 · Column 2') && document.activeElement === document.querySelector('#data_grid tbody tr:nth-child(13) td:nth-child(2)')")
         // Exercise the browser paste event as well as the native clipboard path.
-        _ = try await webView.evaluateJavaScript("document.querySelector('#data_grid tbody td').click(); var clip=new DataTransfer(); clip.setData('text/plain','777\\t888\\n555\\t666'); document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:clip,bubbles:true,cancelable:true}))")
+        _ = try await webView.evaluateJavaScript("document.querySelector('#data_grid tbody td').click(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'v',ctrlKey:true,bubbles:true}));var clip=new DataTransfer(); clip.setData('text/plain','99'); clip.setData('text/tab-separated-values','777\\t888\\n555\\t666'); document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:clip,bubbles:true,cancelable:true}))")
         try await waitUntil("document.querySelector('#data_grid tbody td')?.textContent === '777' && document.querySelector('#data_grid tbody tr:nth-child(2) td:nth-child(2)')?.textContent === '666'")
         _ = try await webView.evaluateJavaScript("document.querySelector('#data_grid tbody td').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
         try await waitUntil("document.activeElement?.matches('#data_grid td input') === true")
@@ -881,7 +903,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         nextTestDestination = xyStudy;saveAs();try await waitForFile(xyStudy)
         let xySaved = try JSONSerialization.jsonObject(with:Data(contentsOf:xyStudy)) as? [String:Any]
         guard let xySettings = xySaved?["settings"] as? [String:Any],xySettings["fit_scope"] as? String == "all",xySettings["xy_connections"] as? String == "none" else {throw HostError.failed("XY fitting controls were not saved.")}
-        return ["native Paste into selected grid cell", "rectangular paste CRLF", "whole-block undo and redo", "header paste and row expansion", "all 30 rows in one scrolling sheet", "absolute row 14 paste and preserved scroll", "Log10 targeting and conditional control selection", "arrow navigation across former page boundary", "redundant example sections removed", "transform action aligns with selection fields", "compact method selector opens a large visible dropdown and changes analysis", "browser clipboard event", "bulk paste from inline editor", "inline bulk paste is one undo action", "atomic invalid paste rejection", "ordinary text-field paste", "pasted headers and observations saved", "inline table heading rename", "navigator rename cancellation", "navigator rename on blur", "XY triplicate creation and grouped headers", "clipboard entry into replicate subcolumns", "replicate mean/error graph", "inch canvas controls", "actual-size pixel dimensions", "fit to window scales without changing export size", "restore actual size", "table names and replicates saved", "exact inch SVG export", "two independent fitted curves on mean/error graph", "graph shortcut fits every series", "fitted curves toggle independently of connections", "two fitted series on scatter graph", "XY fitting controls saved"]
+        return ["paste into fresh study", "Excel for Mac with auto-detected headings and extra column", "ignore non-text clipboard", "tabular Mac paste", "Ctrl+V prefers copied TSV", "highlight pasted range", "repeat paste after redraw", "restore headings and table width on undo", "one-use header override", "native Paste into selected grid cell", "rectangular paste CRLF", "whole-block undo and redo", "header paste and row expansion", "all 30 rows in one scrolling sheet", "absolute row 14 paste and preserved scroll", "Log10 targeting and conditional control selection", "arrow navigation across former page boundary", "redundant example sections removed", "transform action aligns with selection fields", "compact method selector opens a large visible dropdown and changes analysis", "browser clipboard event", "bulk paste from inline editor", "inline bulk paste is one undo action", "atomic invalid paste rejection", "ordinary text-field paste", "pasted headers and observations saved", "inline table heading rename", "navigator rename cancellation", "navigator rename on blur", "XY triplicate creation and grouped headers", "clipboard entry into replicate subcolumns", "replicate mean/error graph", "inch canvas controls", "actual-size pixel dimensions", "fit to window scales without changing export size", "restore actual size", "table names and replicates saved", "exact inch SVG export", "two independent fitted curves on mean/error graph", "graph shortcut fits every series", "fitted curves toggle independently of connections", "two fitted series on scatter graph", "XY fitting controls saved"]
     }
     func graphTest(_ folder:URL) async throws -> [String] {
         func js(_ code:String) async throws {_ = try await webView.evaluateJavaScript("(()=>{\(code);return null;})()")}
@@ -1054,7 +1076,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         _ = try await webView.evaluateJavaScript("document.getElementById('add_tutorial').click()")
         try await waitUntil("document.getElementById('layout').value==='multiple' && document.getElementById('method').value==='pca' && document.querySelector('#pca_scree tbody tr')!==null && !document.documentElement.classList.contains('shiny-busy')")
         try await waitUntil("document.getElementById('pca_variable_pick').selectize.items.length===5 && !document.getElementById('pca_variable_pick').selectize.items.includes('SampleID') && document.querySelector('#pca_scores .dataTables_info')?.textContent.includes('12 entries')===true")
-        try await waitUntil("document.querySelector('.version-label')?.textContent.includes('v0.7')===true && Object.keys(document.getElementById('graph_view').selectize.options).length===3")
+        try await waitUntil("document.querySelector('.version-label')?.textContent.includes('v0.7.1')===true && Object.keys(document.getElementById('graph_view').selectize.options).length===3")
         try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("pca-analysis.png"))
         for key in ["scores","loadings","scree","preprocessing"] {
             let file=folder.appendingPathComponent("pca-\(key).csv")
@@ -1069,7 +1091,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         let file=folder.appendingPathComponent("PCA teaching workflow.rdatacraft")
         nextTestDestination=file;saveAs();try await waitForFile(file)
         let saved=try JSONSerialization.jsonObject(with:Data(contentsOf:file)) as? [String:Any]
-        guard saved?["app_version"] as? String == "0.7",let settings=saved?["settings"] as? [String:Any],let selected=settings["pca_variables"] as? String,!selected.contains("SampleID"),selected.contains("CellArea") else {throw HostError.failed("PCA example settings or release version were not saved correctly.")}
+        guard saved?["app_version"] as? String == "0.7.1",let settings=saved?["settings"] as? [String:Any],let selected=settings["pca_variables"] as? String,!selected.contains("SampleID"),selected.contains("CellArea") else {throw HostError.failed("PCA example settings or release version were not saved correctly.")}
         return ["PCA in the shared Help example selector", "PCA walkthrough visible", "PCA example adds 12 observations", "PCA selects measurements without numeric IDs", "three linked PCA views", "four PCA CSV exports", "PCA scores graph", "PCA settings and version saved"]
     }
     func workflowTest() async {

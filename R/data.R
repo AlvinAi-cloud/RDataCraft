@@ -44,34 +44,108 @@ pc_table_text <- function(tab) {
 pc_clipboard_cells <- function(text) {
   if (!is.character(text) || length(text) != 1L || is.na(text) || nchar(text, type = "bytes") > 5e6)
     stop("Paste a cell block smaller than 5 MB.", call. = FALSE)
+  text <- sub("^\ufeff", "", enc2utf8(text))
   text <- gsub("\r\n?", "\n", text)
-  # A spreadsheet terminates its last record with a newline; remove only that
-  # terminator, preserving deliberately copied empty rows and trailing cells.
-  text <- sub("\n$", "", text)
-  if (!nzchar(text)) return(matrix(NA_character_, 1L, 1L))
-  con <- textConnection(text); on.exit(close(con))
-  fields <- utils::count.fields(con, sep = "\t", quote = '"', comment.char = "", blank.lines.skip = FALSE)
-  complete <- fields[!is.na(fields)]
-  complete[complete == 0L] <- 1L
-  if (!length(complete) || any(complete != complete[1]))
-    stop("Paste a rectangular block: every row must contain the same number of cells.", call. = FALSE)
-  if (length(complete) > 10001 || complete[1] > 50)
+  if (!endsWith(text, "\n")) text <- paste0(text, "\n")
+  # Match one cell plus its delimiter at a time. \G prevents skipping a bad
+  # field. Only doubled quotes escape quotes in Excel's quoted fields. Parsing
+  # by byte keeps a Unicode heading from slowing down a large numeric block.
+  fields <- gregexpr('\\G(?:"(?:[^"]++|"")*+"|[^"\t\n]*+)[\t\n]', text, perl = TRUE, useBytes = TRUE)
+  if (sum(attr(fields[[1]], "match.length")) != nchar(text, type = "bytes"))
+    stop("The copied block contains an incomplete or malformed quoted cell.", call. = FALSE)
+  if (length(fields[[1]]) > 10001L * 50L)
     stop("The table supports up to 10,000 data rows and 50 columns.", call. = FALSE)
-  if (all(fields == 0L)) return(matrix(NA_character_, length(fields), 1L))
-  cells <- tryCatch(utils::read.table(text = text, header = FALSE, sep = "\t",
-    col.names = paste0("V", seq_len(complete[1])), colClasses = "character", fill = FALSE,
-    quote = '"', comment.char = "", blank.lines.skip = FALSE, na.strings = "", strip.white = FALSE),
-    error = function(e) stop("Could not read the copied cells: ", conditionMessage(e), call. = FALSE))
-  as.matrix(cells)
+  values <- regmatches(text, fields)[[1]]
+  Encoding(values) <- "UTF-8"
+  widths <- diff(c(0L, which(endsWith(values, "\n"))))
+  if (any(widths != widths[1L]))
+    stop("Paste a rectangular block: every row must contain the same number of cells.", call. = FALSE)
+  if (length(widths) > 10001L || widths[1L] > 50L)
+    stop("The table supports up to 10,000 data rows and 50 columns.", call. = FALSE)
+  values <- sub("[\t\n]$", "", values)
+  quoted <- startsWith(values, '"')
+  if (any(quoted)) {
+    inner <- substr(values[quoted], 2L, nchar(values[quoted]) - 1L)
+    values[quoted] <- gsub('""', '"', inner, fixed = TRUE)
+  }
+  values[!nzchar(values)] <- NA_character_
+  matrix(values, ncol = widths[1L], byrow = TRUE)
 }
 
 pc_paste_cells <- function(tab, text, row, column, layout, headers = FALSE) {
+  pc_paste_block(tab, pc_clipboard_cells(text), row, column, layout, headers)
+}
+
+# Match labels to the existing XY subcolumns. Excel represents a merged
+# heading with a name followed by blanks, or repeats it on each replicate.
+pc_grid_headings <- function(tab, labels, column, layout) {
+  labels <- trimws(labels)
+  if (layout != "xy") return(labels)
+  if (column == 1L && (is.na(labels[1]) || !nzchar(labels[1]))) labels[1] <- names(tab)[1]
+  n <- pc_xy_structure(tab)$n
+  if (n == 1L) return(labels)
+  dest <- column + seq_along(labels) - 1L
+  y <- which(dest > 1L)
+  for (idx in split(y, (dest[y] - 2L) %/% n)) {
+    group <- labels[idx[1L]]
+    if (is.na(group) || !nzchar(group) || any(grepl(" \\[rep [0-9]+\\]$", labels[idx]))) next
+    if (all(is.na(labels[idx]) | !nzchar(labels[idx]) | labels[idx] == group)) {
+      rep_no <- (dest[idx] - 2L) %% n + 1L
+      labels[idx] <- paste0(group, " [rep ", rep_no, "]")
+    }
+  }
+  labels
+}
+
+pc_grid_paste <- function(tab, text, row, column, layout, mode = "auto") {
+  if (identical(mode, TRUE)) mode <- "headers"
+  if (identical(mode, FALSE)) mode <- "data"
+  if (!is.character(mode) || length(mode) != 1L || !mode %in% c("auto", "data", "headers"))
+    stop("Choose how to paste the first row.", call. = FALSE)
+  cells <- pc_clipboard_cells(text)
+  headers <- mode == "headers"
+  # Multiple-variable tables can contain arbitrary sample IDs and metadata.
+  # Only an explicit header request may consume an observation there.
+  if (headers || (mode == "auto" && layout != "multiple" && isTRUE(row == 1L) && nrow(cells) > 1L)) {
+    labels <- pc_grid_headings(tab, cells[1L, ], column, layout)
+    if (!headers) {
+      # A valid first observation always wins. Do not guess from label-only
+      # columns, numeric or mixed headings, missing markers or Excel errors.
+      top <- trimws(cells[1L, ])
+      top <- top[!is.na(top) & nzchar(top)]
+      missing <- c("na","n/a","n.a.","n.a","nan","inf","infinity","null","none","nd","n.d.","missing","ndm","blq","bql","lod","loq")
+      clear <- length(top) > 0L && !anyNA(labels) && all(nzchar(labels)) &&
+        all(grepl("^[[:alpha:]_]|^[[:digit:]]+([.][[:digit:]]+)?[[:space:]]+[[:alpha:]]", top)) &&
+        !any(tolower(top) %in% missing) &&
+        all(is.na(suppressWarnings(as.numeric(top))))
+      if (clear) {
+        dest <- column + seq_len(ncol(cells)) - 1L
+        measures <- switch(layout, grouped = dest > 2L, contingency = dest > 1L,
+          survival = dest <= 2L, dest >= 1L)
+        values <- cells[-1L, measures, drop = FALSE]
+        present <- values[!is.na(values) & nzchar(trimws(values))]
+        headers <- length(present) > 0L && all(is.finite(suppressWarnings(as.numeric(present))))
+      }
+    }
+    if (headers) cells[1L, ] <- labels
+  }
+  result <- tryCatch(pc_paste_block(tab, cells, row, column, layout, headers), error = function(e) {
+    if (mode == "auto" && !headers && nrow(cells) > 1L && any(grepl("[[:alpha:]]", cells[1, ])))
+      stop(conditionMessage(e), " If the first row contains headings, choose Column names and paste again.", call. = FALSE)
+    stop(e)
+  })
+  list(table = result, rows = nrow(cells) - as.integer(headers), columns = ncol(cells), headers = headers)
+}
+
+# A caller inspecting possible headings can apply the same decoded block.
+pc_paste_block <- function(tab, cells, row, column, layout, headers = FALSE) {
   tab <- pc_check_table(tab)
   if (length(row) != 1L || length(column) != 1L || !is.numeric(row) || !is.numeric(column) ||
       !is.finite(row) || !is.finite(column) || row != floor(row) || column != floor(column) ||
       row < 1 || column < 1 || row > nrow(tab) || column > ncol(tab))
     stop("Select a starting cell in the current table, then paste.", call. = FALSE)
-  cells <- pc_clipboard_cells(text)
+  if (!is.matrix(cells) || !is.character(cells) || !nrow(cells) || !ncol(cells))
+    stop("Copy a rectangular range of cells first.", call. = FALSE)
   labels <- NULL
   if (isTRUE(headers)) {
     if (nrow(cells) < 2) stop("Include at least one data row after the column names.", call. = FALSE)
@@ -97,20 +171,39 @@ pc_paste_cells <- function(tab, text, row, column, layout, headers = FALSE) {
       tab[i, 1] <- label; tab[i, -1] <- "0"
     }
   }
-  if (last_column > ncol(tab)) for (i in seq.int(ncol(tab) + 1L, last_column)) {
-    label <- paste("Column", i)
-    if (!is.null(xy) && xy$n > 1L) {
-      group <- paste("Series", ceiling((i - 1L) / xy$n))
-      while (group %in% xy$groups) group <- paste0(group, " new")
-      label <- paste0(group, " [rep ", ((i - 2L) %% xy$n) + 1L, "]")
-    }
-    while (label %in% names(tab) || label %in% labels) label <- paste0(label, " new")
-    tab[[label]] <- if (layout == "contingency") "0" else NA_character_
-  }
   cols <- seq.int(column, column + ncol(cells) - 1L)
+  if (last_column > ncol(tab)) {
+    # Reserve complete replicate names as a set. Adding a suffix to only one
+    # subcolumn breaks the [rep n] convention and can split a series.
+    marked <- !is.null(xy) && endsWith(names(tab)[2L], " [rep 1]")
+    step <- if (marked) xy$n else 1L
+    for (first in seq.int(ncol(tab) + 1L, last_column, by = step)) {
+      if (marked) {
+        group <- paste("Series", ceiling((first - 1L) / step))
+        suffix <- paste0(" [rep ", seq_len(step), "]")
+        while (any(paste0(group, suffix) %in% names(tab))) group <- paste0(group, " new")
+        added <- paste0(group, suffix)
+      } else {
+        added <- paste("Column", first)
+        while (added %in% names(tab)) added <- paste0(added, " new")
+      }
+      for (label in added) tab[[label]] <- if (layout == "contingency") "0" else NA_character_
+    }
+    if (!is.null(labels) && max(cols) < last_column) {
+      # A paste ending partway through a new group leaves its remaining
+      # measurements empty but completes the supplied group's labels.
+      group <- sub(" \\[rep 1\\]$", "", labels[first - column + 1L])
+      padded <- seq.int(max(cols) + 1L, last_column)
+      names(tab)[padded] <- paste0(group, " [rep ", padded - first + 1L, "]")
+    }
+  }
   if (!is.null(labels)) names(tab)[cols] <- labels
   tab[seq.int(row, last_row), cols] <- cells
   tab <- pc_check_table(tab)
+  # Distinct names for every subcolumn must not silently change an existing
+  # replicate design into independent series (or change its replicate count).
+  if (!is.null(labels) && !is.null(xy) && pc_xy_structure(tab)$n != xy$n)
+    stop("Use one heading per Y series, repeated or merged across its replicates. To change the replicate count, choose Y replicates first.", call. = FALSE)
   pc_normalize(tab, layout, allow_empty = TRUE, allow_incomplete = identical(layout, "survival"))
   tab
 }

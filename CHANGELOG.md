@@ -1,3 +1,10 @@
+# v0.7.1
+
+- Paste Excel ranges directly into a selected cell. Keep focus after redraws, grow the grid, highlight the changed block and undo it in one step.
+- Detect clear text headings above numeric observations. Offer a one-paste choice for column names or data. Keep sample identifiers in Multiple variables tables.
+- Preserve blanks, zeros, scientific notation and quoted fields. Reject malformed ranges and edits too large to reload before changing data.
+- Recognize merged and repeated headings in configured XY replicate groups. Prevent pasted headings from splitting or combining curves.
+
 # v0.7
 
 - Correct small-scale bound detection, remove the four-parameter Hill ceiling and handle zero-dose controls. Distinguish fixed coefficients and joint residual diagnostics.
@@ -227,7 +234,7 @@
 - Include offline local data checks, descriptive summaries, clean-figure presets and SD/SEM comparison layouts. Exclude assistant history from project saves.
 
 
-## 0.7.1 — 2026-10-22
+## Prototype 0.7.1 — 2026-10-22
 
 - Remove expansion beyond entered axis limits and anchor the automatic Y baseline at its lowest tick.
 - Add independent physical X/Y axis lengths in millimetres, with canvas-fit validation and consistent standalone vector/raster exports. Figure layout panels retain their own sizing.

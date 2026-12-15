@@ -10,7 +10,7 @@ pc_graphs <- function(layout) switch(layout,
   contingency = c("Count bars" = "counts", "100% stacked proportions" = "proportions", "Count heatmap" = "heatmap", "Stacked count bars" = "stacked"),
   survival = c("Kaplan–Meier + 95% CI" = "km", "Kaplan–Meier curves" = "kmplain"))
 pc_layout_help <- function(layout) switch(layout,
-  multiple = "Rows are observations and numeric columns are variables. Text columns can supply sample labels or groups. In Analysis → PCA settings, select numeric variables and explicitly exclude numeric sample IDs/group codes. PCA mean-centers variables; SD scaling is on by default. Missing rows require an explicit exclusion choice.",
+  multiple = "Rows are observations and numeric columns are variables. Text columns can supply sample labels or groups. Auto-detect keeps every row as data here. For headings, choose First pasted row → Column names. In Analysis → PCA settings, select numeric variables and explicitly exclude numeric sample IDs/group codes. PCA mean-centers variables; SD scaling is on by default. Missing rows require an explicit exclusion choice.",
   column = "One numeric column per group. Rows identify matched subjects for paired / repeated-measures analyses. Blank cells remain missing.",
   xy = "First column = numeric X. Y series can have side-by-side replicate subcolumns (Y replicates…). Blank cells remain missing. Mean/error plots summarize each series at each X; fits use individual observations and assume independent replicates.",
   grouped = "First two columns = factor labels (e.g. Time, Treatment). Remaining columns = numeric independent replicates. Repeated factor combinations are combined. This layout currently supports ordinary, independent two-way ANOVA, not repeated measures.",

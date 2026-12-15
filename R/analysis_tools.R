@@ -76,7 +76,7 @@ pc_rule_description <- function(rules,groups) {
 
 pc_methods_text <- function(n,s,r,extra=NULL) {
   eq <- pc_equation(s$method)
-  parts <- c(sprintf("Analyses were performed with RDataCraft v0.7 (R %s) using %s.",getRversion(),r$title))
+  parts <- c(sprintf("Analyses were performed with RDataCraft v0.7.1 (R %s) using %s.",getRversion(),r$title))
   if(!is.null(eq)) {
     ok <- if(is.null(r$fit_status)) s$group1 else r$fit_status$series[r$fit_status$status=="Fitted"]
     shared <- pc_fit_constraints(s$fit_constraints)[[s$method]]$shared

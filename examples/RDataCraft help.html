@@ -7,7 +7,7 @@
   <style>body{font:16px/1.7 system-ui,sans-serif;color:#25332d;background:#fafcfb;max-width:900px;margin:40px auto;padding:0 24px}a{color:#247763}h1,h2,h3{line-height:1.3}section{border-top:1px solid #d4dfda;margin-top:32px;padding-top:20px}li{margin-bottom:8px}pre,code{overflow-wrap:anywhere}.inline-note{border-left:4px solid #247763;padding:12px;background:#eff5f1}</style>
 </head>
   <body>
-    <h1>RDataCraft help · v0.7</h1>
+    <h1>RDataCraft help · v0.7.1</h1>
     <p>Offline instructions for data entry, analysis and figures. In the app, Help provides search and access to the teaching examples.</p>
     <nav>
       <ul>
@@ -75,7 +75,8 @@
     </section>
     <section id="tables">
       <h3>Paste data &amp; choose a table type</h3>
-      <p>Select the top-left destination cell and paste with Command-V on Mac or Ctrl-V on Windows and Ubuntu. The grid expands within its 10,000-row / 50-column limit. Use the paste-with-headers option when the first copied row contains column names; otherwise paste measurements only. Undo reverses the paste. Click a column header to rename it.</p>
+      <p>Copy a block of cells in Excel. Select the top-left destination cell and press Command-V on Mac or Ctrl-V on Windows and Ubuntu. A blank sheet starts at the first cell. The grid grows up to 10,000 rows and 50 columns. Blank cells in the copied range clear those positions. Cells outside it are preserved. Undo reverses the entire paste. Double-click a cell to edit it or click a column name to rename it.</p>
+      <p>When pasting into row 1, Auto-detect recognizes clear text headings above numeric measurements. To override it for one paste, set First pasted row to Data or Column names. Choose Column names for numeric headings or for headings in a Multiple variables table, where Auto-detect keeps every row as data. For repeated Y measurements, set Y replicates first, then paste into the matching subcolumns.</p>
       <ul>
         <li>Column: one group per column. For paired data, the same subject occupies the same row across columns.</li>
         <li>XY: numeric X first, followed by Y series. Set the number of Y replicates when creating the table; replicate subcolumns belong to their series.</li>
@@ -103,7 +104,7 @@
       <p>To fit several Y series, set Fit series to All Y series in Analysis, or use Fit every Y series under Figure settings → XY lines &amp; fitted curves. Independent fits estimate each group separately. Choose Shared / global fit as a separate Fitting design when selected coefficients should have one common estimated value across groups. Mean/error and shaded-band graphs can show the same fitted curves as scatter plots. Choose No connecting lines to hide point-to-point connections while retaining fitted curves. Show fitted curves is under Figure settings → XY lines &amp; fitted curves: clear it to hide the curves and fitted bands without changing the analysis. Show fitted mean 95% CI controls bands separately. Error bars summarize observations at each X; a fitted confidence band describes uncertainty in the model mean.</p>
       <p>Review convergence, parameter intervals and a residuals view before interpreting a curve. Enter nonnegative concentrations on the original X scale. Zero-dose controls enter the fit at the appropriate plateau. Switch to linear X to display them. Check whether observations cover both plateaus. Poorly identified parameters can be misleading even when a curve looks smooth.</p>
       <p>For comparisons at individual X values, open Graph → Figure settings → X-value comparisons and enable Calculate comparison P values at each X. Select two Y series. Independent two-sided Welch tests use the original observations at matching X values, with at least two replicates per group. Holm correction is the default; the family includes every selected X value, including unavailable tests. Bonferroni and explicitly unadjusted results are also available. Missing or constant-data tests receive no invented P value.</p>
-      <p>Appearance → Show comparison P values controls the labels; P-value labels chooses numeric P values or significance stars. Only significant X values are labeled by default, using corrected P ≤ 0.05. Turn that option off to include nonsignificant labels. Comparisons &amp; model details and Time-point CSV contain every X value, raw and corrected P values, sample sizes, mean differences and individual 95% intervals. These tests do not compare fitted curves or model treatment-by-time interactions. Select Matched to compare complete pairs at each X by row and replicate number. Verify that each pair comes from the same experimental unit. Paired X comparisons require v0.7.</p>
+      <p>Appearance → Show comparison P values controls the labels; P-value labels chooses numeric P values or significance stars. Only significant X values are labeled by default, using corrected P ≤ 0.05. Turn that option off to include nonsignificant labels. Comparisons &amp; model details and Time-point CSV contain every X value, raw and corrected P values, sample sizes, mean differences and individual 95% intervals. These tests do not compare fitted curves or model treatment-by-time interactions. Select Matched to compare complete pairs at each X by row and replicate number. Verify that each pair comes from the same experimental unit. Paired X comparisons require v0.7 or later.</p>
       <p>
         <a href="https://stat.ethz.ch/R-manual/R-devel/library/stats/html/t.test.html" target="_blank">R t.test reference</a>
          ·

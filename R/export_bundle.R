@@ -43,7 +43,7 @@ pc_repro_bundle <- function(path,tab=NULL,s=NULL,r=NULL,extra=NULL,advanced=NULL
     if(identical(extra$options$kind,"mixed")) packages <- c(packages,"nlme")
     s$fit_constraints <- pc_scale_fit_hill(s$fit_constraints,1/log(10))
     settings <- list(type="preset",equation=pc_equation(s$method),settings=s,tool=extra$options,
-      constraints=pc_fit_constraints(s$fit_constraints),hill_units="Conventional coefficient n",version="0.7")
+      constraints=pc_fit_constraints(s$fit_constraints),hill_units="Conventional coefficient n",version="0.7.1")
     text <- pc_table_text(tab)
   } else {
     a <- pc_r_records(list(advanced))[[1L]]
@@ -68,7 +68,7 @@ pc_repro_bundle <- function(path,tab=NULL,s=NULL,r=NULL,extra=NULL,advanced=NULL
   writeLines(packages,at("packages.txt"))
   writeLines(c(R.version.string,capture.output(sessionInfo()),
     vapply(packages,function(k) paste(k,tryCatch(as.character(packageVersion(k)),error=function(e) "unavailable")),character(1))),at("versions.txt"))
-  writeLines(c("RDataCraft v0.7 • Reproducible analysis",
+  writeLines(c("RDataCraft v0.7.1 • Reproducible analysis",
     "This folder includes the selected input table. Check for confidential information before sharing.",
     "Use R with the dependencies in packages.txt. versions.txt records the export environment.",
     "Review all code before running. Extract the folder, open a terminal there and run",

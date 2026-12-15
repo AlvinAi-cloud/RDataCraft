@@ -7,6 +7,7 @@ check(pc_update_newer('v0.5','0.42') && pc_update_newer('0.42','0.41'),'update o
 check(!pc_update_newer('0.41','0.5') && !pc_update_newer('0.5','0.5'),'older and matching releases are not offered as upgrades')
 check(pc_update_newer('0.5.1','0.5') && pc_update_newer('1.0','0.99'),'patch and major updates compare correctly')
 check(fails(pc_update_version('v0.5/../../malicious')) && fails(pc_update_version('v0.5-beta')),'untrusted and prerelease version paths are rejected')
+check(pc_update_newer('v0.7.1','0.7') && !pc_update_newer('v0.7.1','0.7.1') && !pc_update_newer('v0.7','0.7.1'),'v0.7.1 is a patch upgrade from v0.7 and cannot downgrade or reinstall itself')
 platforms<-c('macos-x86_64'='RDataCraft-macos-x86_64.dmg','macos-arm64'='RDataCraft-macos-arm64.dmg','windows-x64'='RDataCraft-windows-x64-setup.exe','ubuntu-amd64'='RDataCraft-ubuntu-amd64.deb')
 value<-list(tag_name='v0.5',draft=FALSE,prerelease=FALSE,assets=lapply(platforms,function(name) list(name=name,browser_download_url=paste0('https://github.com/AlvinAi-cloud/RDataCraft/releases/download/v0.5/',name),state='uploaded',size=1000)))
 for(platform in names(platforms)) {r<-pc_update_release(value,'0.42',platform);check(r$newer && identical(r$asset$name,unname(platforms[platform])),paste(platform,'selects only its matching platform installer'))}
