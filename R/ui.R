@@ -9,6 +9,7 @@ pc_icon <- function(name) {
     import = '<path d="M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6"/>',
     export = '<path d="M12 15V3m-5 5 5-5 5 5M4 15v6h16v-6"/>',
     data = '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 9h18M3 14h18M9 4v16M15 4v16"/>',
+    power = '<path d="M3 3v18h18M4 18c7 0 4-13 16-13m-6 0h6v6"/>',
     analysis = '<path d="M2 12h5l3-9 4 18 3-9h5"/>',
     graph = '<path d="M4 3v17h17M7 15l4-5 4 2 5-7"/><circle cx="7" cy="15" r="1"/><circle cx="15" cy="12" r="1"/>',
     layout = '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 12h18M12 3v18"/>',
@@ -26,7 +27,7 @@ pc_chrome <- function() {
   tagList(
     div(class = "application-bar", div(class = "app-brand", pc_icon("graph"), strong("RDataCraft")),
         span("Scientific plotting & statistics", class = "application-description"),
-        span(if(identical(Sys.getenv("RDATACRAFT_PORTABLE"),"1") && !nzchar(Sys.getenv("RDATACRAFT_NATIVE_HOST"))) "v0.6.1 · Portable" else "v0.6.1 · Desktop", class = "version-label")),
+        span(if(identical(Sys.getenv("RDATACRAFT_PORTABLE"),"1") && !nzchar(Sys.getenv("RDATACRAFT_NATIVE_HOST"))) "v0.7 · Portable" else "v0.7 · Desktop", class = "version-label")),
     tags$dialog(id = "create_dialog", `aria-labelledby` = "create_heading",
       h2(id = "create_heading", "What would you like to create?"),
       p("A study holds your data tables, linked analyses, graphs, and figure layouts."),
@@ -48,7 +49,7 @@ pc_chrome <- function() {
         div(class = "toolbar-group", pc_tool("data", "Data table", "data"),
             pc_tool("analysis", "Analyze", "analysis"), pc_tool("figure", "Graph", "graph"),
             tags$button(type="button",class="toolbar-button inspector-tool",`data-command`="inspector",`aria-pressed`="false",`aria-controls`="figure_settings",title="Show or hide settings for the active graph",pc_icon("inspector"),span("Figure settings")),
-            pc_tool("layout","Figure layout","layout"),pc_tool("power","Power analysis","analysis"),pc_tool("advanced","Advanced R","project")),
+            pc_tool("layout","Figure layout","layout"),pc_tool("power","Power analysis","power"),pc_tool("advanced","Advanced R","project")),
         div(class = "toolbar-spacer"), pc_tool("help","Help","help"),
         tags$button(type="button",class="toolbar-button",`data-command`="assistant",`aria-expanded`="false",pc_icon("assistant"),span("AI Assistant"))))
 }
@@ -73,7 +74,7 @@ pc_project_navigator <- function(book, active, view, page, query = "") {
       tags$details(class = paste("navigator-family", if (id == active) "current-family" else ""),
         open = if (id == active || nzchar(trimws(query))) TRUE else NULL,
         tags$summary(span(class="navigator-summary-content",
-          span(class="navigator-summary-labels",span(span(paste0(id," · ")),pc_table_name_button(id,sh$name),class="family-name"),span(sh$settings$layout,class="table-type")),
+          span(class="navigator-summary-labels",span(span(paste0(id," · ")),pc_table_name_button(id,sh$name),class="family-name"),span(if(identical(sh$settings$layout,"xy")) "XY" else sh$settings$layout,class="table-type")),
           tags$button(type="button",class="delete-table-button",`data-delete-table`=id,title=paste("Delete data table",sh$name),`aria-label`=paste("Delete data table",sh$name),"×"))),
         link("Data table", id, destination = "data", icon = "data"),
         lapply(names(sh$views), function(vid) div(class = "navigator-view",

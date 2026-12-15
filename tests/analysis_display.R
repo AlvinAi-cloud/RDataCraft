@@ -38,6 +38,9 @@ sc<-pc_defaults();nc<-pc_normalize(pc_example('column')$table,'column');ac<-pc_a
 check(is.null(pc_curve_results(ac,nc,sc)) && grepl('table',as.character(pc_analysis_results_ui(ac,nc,sc)),fixed=TRUE),'ordinary statistical results retain the existing measure/value layout')
 shiny::testServer(app,{
  raw(tab);document_open(TRUE);do.call(session$setInputs,s);session$flushReact()
+ deadline<-Sys.time()+60
+ while(isTRUE(analysis_state()$pending) && Sys.time()<deadline){later::run_now(.1);session$flushReact()}
+ check(!isTRUE(analysis_state()$pending) && is.null(analysis_state()$error),"background profile intervals finish before rendering")
  check(grepl('SE of EC50',output$analysis_metrics$html,fixed=TRUE),'reactive analysis renders the approved fitted-curve table')
 })
 for(ext in c('rdcraft','rdatacraft')) {
@@ -86,6 +89,9 @@ fake<-data.frame(group1='A',group2='B',p=1e-12)
 check(grepl('&lt; 10',as.character(pc_result_table_ui(fake,'Comparisons')),fixed=TRUE),'very small comparison P values use the established threshold display')
 shiny::testServer(app,{
  raw(tab);document_open(TRUE);do.call(session$setInputs,s);session$flushReact()
+ deadline<-Sys.time()+60
+ while(isTRUE(analysis_state()$pending) && Sys.time()<deadline){later::run_now(.1);session$flushReact()}
+ check(!isTRUE(analysis_state()$pending) && is.null(analysis_state()$error),"model details await a completed fit")
  check(grepl('Fit diagnostics by curve',output$descriptive_table$html,fixed=TRUE) && grepl('parameters_table',output$model_details$html,fixed=TRUE),'reactive summary and details use the model-aware layout')
  path<-output$export_analysis_table
  saved<-read.csv(path,check.names=FALSE)

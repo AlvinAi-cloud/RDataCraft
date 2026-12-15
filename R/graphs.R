@@ -119,11 +119,20 @@ StatStepribbon <- ggplot2::ggproto("StatStepribbon", ggplot2::Stat,
 pc_plot <- function(normalized, settings, analysis = NULL) {
   pointwise<-pc_xy_comparisons(normalized,settings)
   analysis<-pc_xy_attach_comparisons(analysis,pointwise)
+  omit_zero <- normalized$layout=="xy" && settings$method %in% c("threepl","fourpl") &&
+    isTRUE(settings$log_x) && any(normalized$data$x==0) && all(normalized$data$x>=0)
+  if(omit_zero) {
+    normalized$data <- subset(normalized$data,x>0)
+    if(!nrow(normalized$data)) stop("Use linear X to display zero-dose controls.")
+    if(!is.null(analysis$curve)) analysis$curve <- subset(analysis$curve,x>0)
+    if(!is.null(pointwise)) pointwise$table <- subset(pointwise$table,x>0)
+  }
   p <- pc_plot_raw(normalized, settings, analysis)
   p <- pc_xy_fitted_curves(p, normalized, settings, analysis)
   p <- pc_xy_comparison_layers(p,normalized,settings,pointwise,analysis)
   p <- pc_format_details(pc_format_axes(p, normalized, settings), normalized, settings)
   if(normalized$layout!="multiple") p <- pc_format_series(p,normalized,settings)
+  if(omit_zero) p <- p + ggplot2::labs(caption=paste(c(p$labels$caption,"Zero dose omitted on log X. Use linear X to show controls."),collapse="\n"))
   pc_validate_axis_lengths(p,settings)
   p
 }

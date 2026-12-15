@@ -36,11 +36,21 @@ def main():
     args = parser.parse_args()
     source = args.app.resolve()
     info = plistlib.loads((source / "Contents/Info.plist").read_bytes())
-    if info.get("CFBundleIdentifier") != "org.rdatacraft.desktop":
+    preview = info.get("CFBundleIdentifier") == "org.rdatacraft.desktop.preview"
+    if preview and args.apply:
+        parser.error("Preview bundles are local only. Build a distribution app before signing.")
+    if not preview and info.get("CFBundleIdentifier") != "org.rdatacraft.desktop":
         parser.error("Expected an RDataCraft application bundle.")
     paths = binary_paths(source)
     if not args.apply:
+        count = None
+        if shutil.which("security"):
+            result = subprocess.run(["security", "find-identity", "-v", "-p", "codesigning"],
+                                    capture_output=True, text=True)
+            if result.returncode == 0:
+                count = result.stdout.count('"Developer ID Application:')
         print(json.dumps(dict(mode="plan only", version=info["CFBundleShortVersionString"],
+                              preview_only=preview, available_developer_id_identities=count,
                               binaries=[p.as_posix() for p in paths],
                               required=["Developer ID Application identity", "notarytool Keychain profile",
                                         "native workflow tests of the signed copy"],

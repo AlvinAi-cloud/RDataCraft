@@ -3,27 +3,37 @@
   window.RDataCraftAssistant={receive(message){
     if(message.type==='ai-status') emit('assistant_native_status',{message:message.message});
     if(message.type==='ai-result') emit('assistant_response',message);
-  },toggle(){
+  },toggle(restoreFocus=true){
     const open=document.body.classList.toggle('assistant-open');
     document.getElementById('assistant_panel').hidden=!open;
-    document.querySelector('[data-command=assistant]')?.setAttribute('aria-expanded',String(open));
+    const toolbar=document.querySelector('[data-command=assistant]');
+    toolbar?.setAttribute('aria-expanded',String(open));
     if(open) {document.getElementById('assistant_prompt')?.focus();Shiny.setInputValue('assistant_status_check',Date.now(),{priority:'event'});}
+    else if(restoreFocus) toolbar?.focus();
     window.dispatchEvent(new Event('resize'));
   }};
-  const setPrompt=text=>{const field=document.getElementById('assistant_prompt');field.value=text;field.dispatchEvent(new Event('input',{bubbles:true}));$(field).trigger('change');field.focus();};
+  const setPrompt=(text,focus=true)=>{const field=document.getElementById('assistant_prompt');field.value=text;field.dispatchEvent(new Event('input',{bubbles:true}));$(field).trigger('change');if(focus)field.focus();};
   $(function(){
+    const toolbar=document.querySelector('[data-command=assistant]');
+    toolbar?.setAttribute('aria-controls','assistant_panel');
+    toolbar?.setAttribute('aria-expanded',String(!document.getElementById('assistant_panel').hidden));
     document.getElementById('assistant_send').addEventListener('click',()=>{
       if(document.getElementById('assistant_send').disabled)return;
       emit('assistant_submit',{prompt:document.getElementById('assistant_prompt').value,share:document.getElementById('assistant_share').checked===true});
     });
     Shiny.addCustomMessageHandler('rdatacraft-ai-compose',message=>{if(!document.body.classList.contains('assistant-open'))window.RDataCraftAssistant.toggle();setPrompt(message.prompt);});
-    Shiny.addCustomMessageHandler('rdatacraft-ai-reset',message=>{setPrompt('');document.getElementById('assistant_share').checked=false;$('#assistant_share').trigger('change');});
+    Shiny.addCustomMessageHandler('rdatacraft-ai-reset',message=>{setPrompt('',false);document.getElementById('assistant_share').checked=false;$('#assistant_share').trigger('change');});
     document.getElementById('assistant_close').addEventListener('click',()=>window.RDataCraftAssistant.toggle());
+    document.getElementById('assistant_panel').addEventListener('keydown',e=>{
+      if(e.key==='Escape' && !e.defaultPrevented && !e.isComposing && document.body.classList.contains('assistant-open')) {
+        e.preventDefault();window.RDataCraftAssistant.toggle();
+      }
+    });
     document.querySelectorAll('[data-ai-local]').forEach(b=>b.addEventListener('click',()=>emit('assistant_local',{kind:b.dataset.aiLocal})));
     document.querySelectorAll('[data-ai-prompt]').forEach(b=>b.addEventListener('click',()=>{
       setPrompt(b.dataset.aiPrompt);
     }));
-    Shiny.addCustomMessageHandler('rdatacraft-review-r',message=>{if(document.body.classList.contains('assistant-open'))window.RDataCraftAssistant.toggle();});
+    Shiny.addCustomMessageHandler('rdatacraft-review-r',message=>{if(document.body.classList.contains('assistant-open'))window.RDataCraftAssistant.toggle(false);});
     Shiny.addCustomMessageHandler('rdatacraft-ai-delivery',message=>window.RDataCraftAssistant.receive(message));
     Shiny.addCustomMessageHandler('rdatacraft-ai-state',state=>{
       const send=document.getElementById('assistant_send'),stop=document.getElementById('assistant_stop');

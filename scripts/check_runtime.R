@@ -1,4 +1,4 @@
-required <- c("shiny","bslib","ggplot2","DT","readxl","jsonlite","svglite","survival","xml2")
+required <- c("shiny","bslib","ggplot2","DT","readxl","jsonlite","svglite","survival","xml2","nlme","processx","ps","digest")
 missing <- required[!vapply(required,requireNamespace,logical(1),quietly=TRUE)]
 if(length(missing)) stop("Incomplete bundled library: ",paste(missing,collapse=", "),". Restore dependencies before building.")
 source("R/devices.R")

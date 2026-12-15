@@ -33,6 +33,7 @@ shiny::testServer(source('app.R')$value,{
  old <- '{"fourpl":{"hill":{"fixed":1}}}'
  do.call(session$setInputs,modifyList(s,list(fit_constraints=old)));session$flushReact()
  session$setInputs(fit_constraints_open=1);session$flushReact()
+ session$setInputs(constraint_target_choice='__defaults__');session$flushReact()
  check(grepl(as.character(1/log(10)),output$constraint_fields$html,fixed=TRUE),'saved Hill constraints display their standard equivalent')
  session$setInputs(constraint_hill_fixed='1',fit_constraints_apply=1);session$flushReact()
  check(constraint_draft()$hill$fixed==log(10),'constraint dialog fixes the standard Hill coefficient at one')
@@ -41,9 +42,10 @@ shiny::testServer(source('app.R')$value,{
  raw(data.frame(X=as.character(1:20),Y=as.character(2+3*(1:20)+sin(1:20)*.2)));document_open(TRUE)
  do.call(session$setInputs,modifyList(pc_defaults(),list(layout='xy',graph='scatter',method='linear',group1='Y')));session$flushReact()
  session$setInputs(fit_constraints_open=1);session$flushReact()
+ session$setInputs(constraint_target_choice='__defaults__');session$flushReact()
  session$setInputs(constraint_intercept_fixed='0',constraint_intercept_lower='',constraint_intercept_upper='',constraint_slope_fixed='',constraint_slope_lower='0',constraint_slope_upper='4',fit_constraints_apply=1);session$flushReact()
  # updateTextInput normally comes back from the browser; the mock checks its payload.
- check(identical(constraint_method(),'linear'),'constraint dialog is bound to the selected fitting model')
+ check(identical(constraint_method(),'linear') && constraint_draft()$slope$upper==4 && constraint_draft()$intercept$fixed==0,'constraint dialog applies the values for the selected fitting model')
 })
 
 x<-seq(.2,6,length.out=40)

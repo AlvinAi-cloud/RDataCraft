@@ -20,7 +20,8 @@ pc_update_release <- function(value,current,platform=pc_update_platform()) {
  asset<-NULL
  if(platform %in% names(expected)) for(x in value$assets) {
   url<-paste0(base,'/download/',value$tag_name,'/',expected[[platform]])
-  if(identical(x$name,expected[[platform]]) && identical(x$browser_download_url,url) && identical(x$state,'uploaded') && is.numeric(x$size) && length(x$size)==1 && is.finite(x$size) && x$size>0) asset<-list(name=x$name,url=url,size=x$size)
+  if(identical(x$name,expected[[platform]]) && identical(x$browser_download_url,url) && identical(x$state,'uploaded') && is.numeric(x$size) && length(x$size)==1 && is.finite(x$size) && x$size>0) asset<-list(name=x$name,url=url,size=x$size,
+    sha256=if(is.character(x$digest) && length(x$digest)==1L && grepl("^sha256:[0-9a-fA-F]{64}$",x$digest)) substring(x$digest,8L))
  }
  list(current=current,latest=sub('^v','',value$tag_name),newer=pc_update_newer(value$tag_name,current),url=paste0(base,'/tag/',value$tag_name),asset=asset)
 }
@@ -61,7 +62,11 @@ pc_updates_server <- function(input,output,session) {
   r<-result();shiny::tagList(shiny::p(paste('Installed version:',current)),
    if(is.null(r)) shiny::p(role='status',message()) else shiny::tagList(shiny::p(paste('Latest public release:',r$latest)),
     shiny::p(if(r$newer) 'A newer version is available.' else if(all(pc_update_version(current)==pc_update_version(r$latest))) 'You are up to date.' else 'This copy is newer than the latest public release.'),
-    if(r$newer && !is.null(r$asset)) shiny::tagList(shiny::tags$a(class='btn btn-primary',href=r$asset$url,target='_blank',rel='noopener noreferrer',paste('Download',r$asset$name)),shiny::p('Download the installer, close RDataCraft, then install the update. Your saved studies remain separate.')) else if(r$newer) shiny::p('Choose a compatible installer on the release page.')),
+    if(r$newer && !is.null(r$asset)) shiny::tagList(shiny::tags$a(class='btn btn-primary',href=r$asset$url,target='_blank',rel='noopener noreferrer',paste('Download',r$asset$name)),shiny::p('Save your studies and close RDataCraft before installing. Check the release notes for the publisher and signing status.'),
+      shiny::tags$details(shiny::tags$summary('Check this download'),
+        shiny::p(paste('File size',format(r$asset$size,big.mark=',',scientific=FALSE),'bytes')),
+        if(!is.null(r$asset$sha256)) shiny::tagList(shiny::p('Expected SHA-256'),shiny::tags$code(style='overflow-wrap:anywhere',r$asset$sha256)) else shiny::p('See the release checksum file.'),
+        shiny::p('A matching checksum checks file integrity. It does not verify the publisher.'))) else if(r$newer) shiny::p('Choose a compatible installer on the release page.')),
    shiny::p(shiny::tags$a(href=if(is.null(r)) 'https://github.com/AlvinAi-cloud/RDataCraft/releases/latest' else r$url,target='_blank',rel='noopener noreferrer','View release notes & downloads')),
    shiny::p(class='inline-note','Checks run only when requested. This sends no study data, AI credentials or local file paths. Nothing is installed automatically.'))
  })

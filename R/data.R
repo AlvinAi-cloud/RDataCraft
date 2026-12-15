@@ -24,7 +24,7 @@ pc_read_text <- function(text, delimiter = "auto") {
 
 pc_check_table <- function(tab) {
   if (!is.data.frame(tab) || nrow(tab) < 1 || ncol(tab) < 1) stop("The table needs at least one data row and column.", call. = FALSE)
-  if (nrow(tab) > 10000 || ncol(tab) > 50) stop("This preview supports up to 10,000 rows and 50 columns.", call. = FALSE)
+  if (nrow(tab) > 10000 || ncol(tab) > 50) stop("A table supports up to 10,000 rows and 50 columns.", call. = FALSE)
   if (anyNA(names(tab)) || any(!nzchar(trimws(names(tab)))) || anyDuplicated(names(tab))) {
     stop("Every column needs a unique, nonempty header.", call. = FALSE)
   }
@@ -35,7 +35,7 @@ pc_check_table <- function(tab) {
 pc_table_text <- function(tab) {
   tab <- pc_check_table(tab)
   lines <- capture.output(utils::write.table(tab, sep = "\t", row.names = FALSE,
-                                            col.names = TRUE, na = "", quote = TRUE))
+                                            col.names = TRUE, na = "", quote = TRUE, qmethod = "double"))
   paste(lines, collapse = "\n")
 }
 

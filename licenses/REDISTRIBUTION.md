@@ -1,4 +1,11 @@
-# v0.32 release preparation
+# RDataCraft release material
+
+For v0.7, see [the release guide](../RELEASE.md) and the validation report,
+checksums and source archive for that version. GitHub Actions builds the two
+Mac editions, Windows x64 and Ubuntu amd64. The following historical records
+document the earlier source audits and their limitations.
+
+## v0.32 release preparation
 
 The GitHub workflow now collects the pinned native source superset and immutable
 Rtools45 MXE r6768 recipes used for the v0.31 source review, together with vendored

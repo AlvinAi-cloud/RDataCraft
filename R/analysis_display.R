@@ -25,10 +25,14 @@ pc_curve_results <- function(result, normalized, settings) {
     }))
   }
   parameter_ci <- function(group, key) c(get_parameter(group,key,"ci_low"),get_parameter(group,key,"ci_high"))
-  interval_method <- function(group, key) get_parameter(group,key,"ci_method",numeric=FALSE)
+  interval_method <- function(group, key) {
+    state <- get_parameter(group,key,"constraint",FALSE)
+    if(length(state) && state %in% c("Fixed","At bound")) return(state)
+    get_parameter(group,key,"ci_method",numeric=FALSE)
+  }
   add_parameter <- function(label, key) {
     add(label,function(g) get_parameter(g,key),function(g) parameter_ci(g,key),
-        ci_method=if(settings$method %in% pc_nonlinear_methods()) function(g) interval_method(g,key))
+        ci_method=if(settings$method %in% pc_nonlinear_methods() || "constraint" %in% names(parameters)) function(g) interval_method(g,key))
   }
   if (settings$method %in% c("fourpl","threepl")) {
     add_parameter("Bottom","bottom")
@@ -60,7 +64,7 @@ pc_curve_results <- function(result, normalized, settings) {
     if(sst==0) NA_real_ else 1-sum(z$residual^2)/sst
   })
   # Keep the existing engine's residual-SD definition, including weighting.
-  add(if(identical(settings$fit_mode,"global")) "Residual SD (joint)" else "Residual SD",function(g) {
+  if(!"Joint free parameters" %in% result$metrics$measure) add("Residual SD",function(g) {
     m <- result$metrics; if("series" %in% names(m)) m <- m[m$series==g,,drop=FALSE]
     value <- m$value[m$measure %in% c("Residual SD","RMSE (original Y scale)","Joint residual SD")]
     if(length(value)==1L) return(suppressWarnings(as.numeric(value)))
@@ -83,6 +87,7 @@ pc_analysis_results_ui <- function(result, normalized, settings) {
   fmt <- function(x) if(length(x)!=1L || !is.finite(x)) "—" else format(signif(x,4),trim=TRUE,scientific=abs(x)>=1e6 || (x!=0 && abs(x)<1e-4))
   format_ci <- function(cell) {
     ci <- cell$ci
+    if(length(cell$ci_method) && cell$ci_method %in% c("Fixed","At bound")) return(cell$ci_method)
     if(length(ci)!=2L || !any(is.finite(ci))) limit <- "CI unavailable"
     else if(all(is.finite(ci))) limit <- paste(vapply(ci,fmt,character(1)),collapse=" to ")
     else if(is.finite(ci[1])) limit <- paste("Lower limit",fmt(ci[1]))
@@ -146,8 +151,9 @@ pc_result_labels <- function(keys) {
     status="Status",total="Total",group1="First group",group2="Second group",estimate="Estimate",
     p="P value",p_raw="Unadjusted P value",significance="Significance",effect="Effect",df="Degrees of freedom",
     sum_squares="Sum of squares",mean_square="Mean square",F="F statistic",parameter="Coefficient",
-    se="Standard error",ci_method="95% CI method",series="Series",detail="Detail",time="Time",at_risk="At risk",survival="Survival probability",
-    x="X",observed="Observed Y",fitted="Fitted Y",residual="Residual",weight="Weight")
+    constraint="Constraint",numerator_df="Numerator df",residual_df="Residual df",num_df="Numerator df",den_df="Denominator df",reduced_SSE="Reduced SSE",full_SSE="Full SSE",screened="Screened value",flagged="Flagged",unmatched_values="Unmatched observations",se="Standard error",ci_method="95% CI method",series="Series",detail="Detail",time="Time",at_risk="At risk",survival="Survival probability",
+    row="Row",column="Column",lower="Lower fence",upper="Upper fence",term="Term",value="Value",response="Response",concentration="Concentration",
+    successful="Successful refits",draws="Refits",seed="Seed",t="t statistic",x="X",observed="Observed Y",fitted="Fitted Y",residual="Residual",weight="Weight")
   ifelse(keys %in% names(labels),unname(labels[keys]),keys)
 }
 
@@ -189,6 +195,21 @@ pc_fit_metrics_table <- function(result,normalized,settings,detail=FALSE) {
   if(is.null(curves)) return(NULL)
   m <- result$metrics
   if(is.null(m) || !nrow(m)) return(NULL)
+  if (identical(settings$fit_mode,"global") && "Joint free parameters" %in% m$measure) {
+    if(detail) return(data.frame(Measure=c("Fit design","Shared parameters","Replicates / weighting"),
+      Joint=c("Global",m$value[m$measure=="Shared parameters"],paste(settings$fit_replicates,settings$fit_weight,sep=" / "))))
+    z <- result$diagnostics
+    series <- lapply(curves$series,function(g) {
+      a <- z[z$series==g,,drop=FALSE]
+      c(nrow(a),sum(a$residual^2),sum(a$weight*a$residual^2),NA,NA,NA)
+    })
+    joint <- c(nrow(z),sum(z$residual^2),sum(z$weight*z$residual^2),
+      as.numeric(m$value[match(c("Joint free parameters","Residual degrees of freedom","Joint residual SD"),m$measure)]))
+    out <- data.frame(Measure=c("Fitted points","SSE (original Y scale)","Weighted SSE","Joint free parameters","Joint residual df","Joint residual SD"),
+      do.call(cbind,series),joint,check.names=FALSE)
+    names(out) <- make.unique(c("Measure",curves$series,"Joint (all series)"))
+    return(out)
+  }
   keep <- if(detail) c("Equation","Replicates / weighting","Source observations / fitted points","P value (slope = 0)") else
     c("Residual degrees of freedom","SSE","SSE (original Y scale)","Weighted SSE","AIC")
   rows <- keep[keep %in% m$measure]
@@ -234,7 +255,7 @@ pc_parameters_csv <- function(result,normalized,settings) {
   p <- pc_report_parameters(result$parameters)
   if(is.null(curves) || is.null(p) || !nrow(p)) return(p)
   labels <- character();cells <- list()
-  for(k in unique(as.character(p$parameter))) for(field in intersect(c("estimate","se","ci_low","ci_high","ci_method"),names(p))) {
+  for(k in unique(as.character(p$parameter))) for(field in intersect(c("estimate","se","ci_low","ci_high","ci_method","constraint"),names(p))) {
     if(field=="ci_method" && all(is.na(p$ci_method[p$parameter==k]))) next
     label <- if (k == "hill") "Hill coefficient" else k
     labels <- c(labels,paste(label,pc_result_labels(field),sep=" · "))
@@ -265,7 +286,9 @@ pc_model_details_ui <- function(result,normalized,settings) {
     names(comparison)[names(comparison)=="p"] <- if("p_raw" %in% names(comparison) || result$method=="anova") "Adjusted P value" else "P value"
   }
   content <- shiny::tagList(
-    if(!is.null(curve)) shiny::p(class="muted","Each curve is fitted independently. Differences between fitted coefficients are not tested by this table; no shared-parameter or global comparison is implied."),
+    if(!is.null(curve)) shiny::p(class="muted",if("Joint free parameters" %in% result$metrics$measure)
+      "The curves were fitted jointly. Each shared coefficient was estimated once. See Summary & diagnostics for joint residual degrees of freedom and residual SD."
+      else "Each curve is fitted independently. Use More analyses to compare fitted curves."),
     if(!is.null(curve)) pc_result_table_ui(pc_fit_metrics_table(result,normalized,settings,detail=TRUE),"Model settings by curve",TRUE),
     if(!is.null(pc_comparison_note(result))) shiny::p(class="muted",pc_comparison_note(result)),
     section("Comparisons",comparison,"comparison_table"),

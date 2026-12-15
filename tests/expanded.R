@@ -79,7 +79,7 @@ check(max(abs(dose$diagnostics$residual))<1,"4PL residuals recover the generatin
 check(nrow(dose$parameters)==4 && all(is.finite(dose$parameters$se)),"4PL estimates uncertainty for all four parameters")
 ndec <- pc_normalize(data.frame(Concentration=xx,Response=110-yy),"xy");dec <- pc_analyze(ndec,"fourpl","Response")
 check(dec$parameters$estimate[dec$parameters$parameter=="hill"]<0,"4PL supports inhibitory dose response")
-check(errors(pc_analyze(pc_normalize(data.frame(X=0:6,Y=1:7),"xy"),"fourpl","Y")),"dose-response fitting rejects zero and log-transformed concentrations")
+check(errors(pc_analyze(pc_normalize(data.frame(X=-1:5,Y=1:7),"xy"),"fourpl","Y")),"dose-response fitting rejects negative concentrations")
 # Derived tables preserve source data and blanks.
 tab <- data.frame(Control=c(1,2,3),Drug=c(2,4,NA));tr <- pc_transform(tab,"column","percent_control","Control")
 check(near(as.numeric(tr$Control),c(50,100,150)) && is.na(tr$Drug[3]),"percent-of-control transform preserves missing observations")

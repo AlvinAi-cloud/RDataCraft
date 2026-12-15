@@ -24,7 +24,7 @@ pc_tutorials <- function() list(
     question="What concentration gives a half-maximal response?",
     why="A four-parameter logistic curve estimates bottom, top, midpoint concentration and slope from a concentration-response series.",
     steps="Inspect the fitted curve on the logarithmic X axis. In Analysis, review fit status, parameters and diagnostic notes; use a Residuals graph to inspect departures from the model.",
-    caution="Concentrations must be positive. Sparse dose coverage, missing plateaus or an unsuitable model can make estimates unreliable."),
+    caution="Use nonnegative, untransformed concentrations. Sparse dose coverage, missing plateaus or an unsuitable model can make estimates unreliable."),
   grouped=list(title="Two independent experimental factors",layout="grouped",method="twoway",graph="interaction",
     question="Do treatment, time and their interaction affect the response?",
     why="Ordinary two-way ANOVA separates two factor effects and their interaction. Factor labels occupy the first two columns, followed by replicate measurements.",

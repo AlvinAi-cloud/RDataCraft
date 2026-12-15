@@ -23,16 +23,25 @@
     }
   }
   function revealGridCell(cell) {
-    if (!grid || !cell) return;
-    const scroller = grid.table.table().container().querySelector(".dataTables_scrollBody");
-      if (scroller) {
-        const box = scroller.getBoundingClientRect(), target = cell.getBoundingClientRect();
-        if (target.bottom > box.bottom) scroller.scrollTop += target.bottom - box.bottom;
-        if (target.top < box.top) scroller.scrollTop -= box.top - target.top;
-        if (target.right > box.right) scroller.scrollLeft += target.right - box.right;
-        if (target.left < box.left) scroller.scrollLeft -= box.left - target.left;
-        gridScroll.set(grid.sheet, {top: scroller.scrollTop, left: scroller.scrollLeft});
-      }
+    if (!grid || !cell?.isConnected) return;
+    const scroller = cell.closest(".dataTables_scrollBody");
+    if (!scroller?.clientHeight) return;
+    const box = scroller.getBoundingClientRect(), target = cell.getBoundingClientRect();
+    // Include the actual scroll area (excluding scrollbars). A fractional offset
+    // can leave a sliver of the active row underneath the horizontal scrollbar.
+    if (target.bottom > box.top + scroller.clientHeight)
+      scroller.scrollTop += Math.ceil(target.bottom - box.top - scroller.clientHeight);
+    if (target.top < box.top) scroller.scrollTop -= Math.ceil(box.top - target.top);
+    if (target.right > box.left + scroller.clientWidth)
+      scroller.scrollLeft += Math.ceil(target.right - box.left - scroller.clientWidth);
+    if (target.left < box.left) scroller.scrollLeft -= Math.ceil(box.left - target.left);
+    gridScroll.set(grid.sheet, {top: scroller.scrollTop, left: scroller.scrollLeft});
+    // The sheet itself can extend below the workspace on short displays.
+    const content = scroller.closest(".content");
+    if (!content || !document.querySelector("#nav_data.active")) return;
+    const frame = content.getBoundingClientRect(), current = cell.getBoundingClientRect();
+    if (current.bottom > frame.bottom) content.scrollTop += Math.ceil(current.bottom - frame.bottom) + 10;
+    else if (current.top < frame.top) content.scrollTop -= Math.ceil(frame.top - current.top) + 10;
   }
   function pasteGrid(text) {
     if (!grid || !anchor || anchor.sheet !== grid.sheet || !document.querySelector("#nav_data.active")) return false;
@@ -52,45 +61,55 @@
   }
   window.RDataCraftGrid = {
     bind(table, identity) {
+      grid?.disconnect?.();
       grid = {table, ...identity};
       if (anchor?.sheet !== grid.sheet) {anchor = null; gridStatus("Select a cell to paste");}
       const scroller = table.table().container().querySelector(".dataTables_scrollBody");
-      const savedScroll = gridScroll.get(grid.sheet) || {top: 0, left: 0};
-      let scrollListenerBound = false, restoreFrame = null;
-      function draw() {
-        if (grid.table !== table) return;
-        $(table.table().body()).find("td").attr("tabindex", "-1");
-        if (scroller && table.rows().count()) {
-          // DataTables can perform another sizing draw after its server reply.
-          // Restore after the layout settles on every draw, and keep the active
-          // observation visible even if that sizing pass reset scrollTop.
-          if (restoreFrame !== null) cancelAnimationFrame(restoreFrame);
-          restoreFrame = requestAnimationFrame(() => {
-            restoreFrame = requestAnimationFrame(() => {
-              restoreFrame = null;
-              if (grid.table !== table) return;
-              const position = gridScroll.get(grid.sheet) || savedScroll;
-              scroller.scrollTop = position.top; scroller.scrollLeft = position.left;
-              if (anchor?.sheet === grid.sheet)
-                revealGridCell(scroller.querySelector("td.grid-anchor"));
-              if (!scrollListenerBound) {
-                scrollListenerBound = true;
-                scroller.addEventListener("scroll", () => {
-                  if (grid.table === table && !grid.replacing && scroller.isConnected)
-                    gridScroll.set(grid.sheet, {top: scroller.scrollTop, left: scroller.scrollLeft});
-                });
-              }
-            });
-          });
+      if (!scroller) return;
+      let frame = null, drawing = false;
+      const isCurrent = () => grid.table === table && scroller.isConnected;
+      const remember = () => {
+        if (isCurrent() && !drawing && !grid.replacing && scroller.clientHeight)
+          gridScroll.set(grid.sheet, {top:scroller.scrollTop,left:scroller.scrollLeft});
+      };
+      function restore() {
+        if (!isCurrent() || !scroller.clientHeight || !table.rows().count()) return;
+        const position = gridScroll.get(grid.sheet);
+        if (position) {
+          scroller.scrollTop = position.top;
+          scroller.scrollLeft = position.left;
         }
-
-        if (anchor?.sheet === grid.sheet) {
-          const local = anchor.row - 1;
-          const cell = local >= 0 && local < table.rows().count() && anchor.column <= table.columns().count()
-            ? table.cell(local, anchor.column - 1).node() : null;
-          if (cell) selectCell(cell, false);
-        }
+        if (anchor?.sheet !== grid.sheet) return;
+        const row = table.table().body().rows[anchor.row-1];
+        const cell = row?.cells[anchor.column-1];
+        if (!cell || cell.classList.contains("dataTables_empty")) return;
+        if (!cell.classList.contains("grid-anchor")) selectCell(cell,false);
+        revealGridCell(cell);
       }
+      function draw() {
+        if (!isCurrent()) return;
+        drawing = true;
+        $(table.table().body()).find("td").attr("tabindex", "-1");
+        // WebKit can suspend animation frames for a background window. Restore
+        // synchronously as well as after DataTables' subsequent sizing passes.
+        restore();
+        if (frame !== null) cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+          frame = null;
+          restore();
+          drawing = false;
+        });
+      }
+      const sizing = new ResizeObserver(restore);
+      sizing.observe(scroller);
+      sizing.observe(table.table().body());
+      grid.disconnect = () => {
+        sizing.disconnect();
+        if (frame !== null) cancelAnimationFrame(frame);
+        scroller.removeEventListener("scroll",remember);
+        table.off("draw.dt.rdatacraft",draw);
+      };
+      scroller.addEventListener("scroll",remember);
       table.on("draw.dt.rdatacraft", draw);
       draw();
     },
@@ -275,6 +294,7 @@
     }
     new MutationObserver(() => setTimeout(revealCurrentSheet, 0)).observe(document.querySelector(".sidebar"), {childList: true, subtree: true});
     $(document).on("shiny:idle", revealCurrentSheet);
+    new ResizeObserver(revealCurrentSheet).observe(document.getElementById("project_navigator"));
     document.getElementById("navigator_search").addEventListener("input", event => {
       Shiny.setInputValue("navigator_query", event.target.value, {priority: "event"});
     });
@@ -293,13 +313,30 @@
     });
     let figureSize = {width: 3, height: 3};
     const viewport = document.getElementById("figure_viewport"), stage = document.getElementById("figure_stage"), figure = document.getElementById("figure");
+    const zoomControl = document.getElementById("figure_zoom");
+    let zoomBeforeDock = null, dockZoomChanged = false;
     function resizeFigure() {
+      const docked = document.body.classList.contains("assistant-open");
+      if (!docked) {
+        if (zoomBeforeDock !== null) zoomControl.value = zoomBeforeDock;
+        zoomBeforeDock = null;
+        dockZoomChanged = false;
+      }
       if (!viewport.clientWidth) return;
       const width = figureSize.width * 96, height = figureSize.height * 96;
-      const zoom = document.getElementById("figure_zoom").value;
-      const fit = zoom === "fit";
-      const availableHeight = Math.max(120, Math.min(640, window.innerHeight - viewport.getBoundingClientRect().top - 75)) - 48;
-      const scale = fit ? Math.min((viewport.clientWidth - 48) / width, availableHeight / height, 1) : (zoom === "200" ? 2 : 1);
+      const availableWidth = Math.max(1,viewport.clientWidth - 48);
+      const availableHeight = Math.max(152, Math.min(640, window.innerHeight - viewport.getBoundingClientRect().top - 24) - 48);
+      // Preserve physical/export size and undo automatic zoom on undock.
+      // An explicit user selection always wins, even after further resizing.
+      if (docked && !dockZoomChanged && zoomControl.value !== "fit") {
+        const requested = zoomControl.value === "200" ? 2 : 1;
+        if (width * requested > availableWidth || height * requested > availableHeight) {
+          zoomBeforeDock = zoomControl.value;
+          zoomControl.value = "fit";
+        }
+      }
+      const fit = zoomControl.value === "fit";
+      const scale = fit ? Math.min(availableWidth / width, availableHeight / height, 1) : (zoomControl.value === "200" ? 2 : 1);
       figure.style.width = width + "px"; figure.style.height = height + "px";
       figure.style.transform = `scale(${scale})`;
       stage.style.width = width * scale + "px"; stage.style.height = height * scale + "px";
@@ -307,7 +344,16 @@
       document.getElementById("figure_dimensions").textContent = `${figureSize.width.toFixed(2)} × ${figureSize.height.toFixed(2)} in · ${Math.round(scale * 100)}%`;
       stage.dataset.scale = scale; stage.dataset.widthIn = figureSize.width; stage.dataset.heightIn = figureSize.height;
     }
-    document.getElementById("figure_zoom").addEventListener("change", resizeFigure);
+    zoomControl.addEventListener("change", () => {
+      zoomBeforeDock = null;
+      dockZoomChanged = document.body.classList.contains("assistant-open");
+      resizeFigure();
+    });
+    document.getElementById("show_docked_settings").addEventListener("click", () => {
+      const settings = document.getElementById("figure_settings");
+      settings.scrollIntoView({block:"start"});
+      settings.focus({preventScroll:true});
+    });
     new ResizeObserver(resizeFigure).observe(viewport);
     window.addEventListener("resize", resizeFigure);
     $(document).on("shiny:idle", resizeFigure);
@@ -331,6 +377,68 @@
       }
       resizeFigure();
     });
+    // Toolbar height can change with text scaling, platform fonts or wrapping.
+    const commands = document.querySelector(".commandbar");
+    const syncHeader = () => {
+      const h = Math.ceil(commands.getBoundingClientRect().bottom);
+      if (h > 0) document.documentElement.style.setProperty("--chrome-height", h + "px");
+    };
+    new ResizeObserver(syncHeader).observe(commands);
+    syncHeader();
+
+    const analysisNav = document.querySelector(".analysis-jumps");
+    analysisNav.addEventListener("click", event => {
+      const jump = event.target.closest("button[data-analysis-jump]")?.dataset.analysisJump;
+      if (!jump) return;
+      const section = document.getElementById("analysis-" + jump);
+      const content = section.closest(".content");
+      section.tabIndex = -1;
+      section.focus({preventScroll:true});
+      content.scrollTop = jump === "setup" ? 0 :
+        content.scrollTop + section.getBoundingClientRect().top - content.getBoundingClientRect().top - 12;
+    });
+    const exportAnalysis = document.getElementById("export_repro");
+    exportAnalysis.addEventListener("click", event => {
+      if (exportAnalysis.getAttribute("aria-disabled") === "true") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+    Shiny.addCustomMessageHandler("rdatacraft-calculation", state => {
+      const busy = !!(state.fitting || state.running);
+      exportAnalysis.setAttribute("aria-disabled",String(busy));
+      exportAnalysis.tabIndex = busy ? -1 : 0;
+      exportAnalysis.title = busy ? "Wait for calculations to finish" : "Download the table, results and R script as a ZIP";
+      document.getElementById("review_analysis").disabled = busy;
+      document.getElementById("analysis_tools").disabled = !!state.running;
+    });
+
+    // Never accept edits to inherited values the server would discard.
+    function syncConstraint(row) {
+      const option = row.querySelector("input[id$='_override']");
+      if (!option) return;
+      row.querySelectorAll("input[type='text']").forEach(field => {
+        field.disabled = !option.checked;
+        field.title = option.checked ? "" : "Select Override to enter a group-specific value";
+        if (!option.checked) field.value = field.dataset.inherited || "";
+      });
+    }
+    $(document).on("change", "#constraint_fields input[id$='_override']", function () {
+      syncConstraint(this.closest("tr"));
+    });
+    $(document).on("shiny:bound", "#constraint_fields input[id$='_override']", function () {
+      syncConstraint(this.closest("tr"));
+    });
+    const syncScope = () => {
+      const scope = document.getElementById("fit_scope").selectize;
+      const global = document.getElementById("fit_mode").value === "global";
+      if (!scope) return;
+      if (global) scope.lock(); else scope.unlock();
+      scope.$control.attr("title",global ? "Shared fitting uses all Y series. Choose Independent fits to select one." : "");
+      scope.$control.attr("aria-disabled",String(global));
+    };
+    $(document).on("change", "#fit_mode", syncScope);
+    $(document).on("shiny:idle", syncScope);
     const study = document.getElementById("study_name");
     let acceptedName = study.value;
     study.addEventListener("focus", () => { study.select(); });
@@ -343,6 +451,7 @@
     });
     Shiny.addCustomMessageHandler("rdatacraft-study-name", name => { acceptedName = name; study.value = name; });
     Shiny.addCustomMessageHandler("rdatacraft-page", function (page) {
+      analysisNav.hidden = page !== "analysis";
       $(".nav-item").removeClass("active").removeAttr("aria-current");
       $("#nav_" + page).addClass("active").attr("aria-current", "page");
       document.querySelector('[data-command="inspector"]')?.setAttribute("aria-pressed",String(page === "figure" && !document.body.classList.contains("inspector-hidden")));

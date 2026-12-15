@@ -1,7 +1,7 @@
 args <- commandArgs(trailingOnly = TRUE)
 root <- normalizePath(getwd())
 .libPaths(c(file.path(Sys.getenv("RDATACRAFT_RUNTIME",file.path(root,"runtime")), "library"), .libPaths()))
-required <- c("shiny", "bslib", "ggplot2", "DT", "readxl", "jsonlite", "svglite", "survival", "xml2")
+required <- c("shiny", "bslib", "ggplot2", "DT", "readxl", "jsonlite", "svglite", "survival", "xml2", "nlme", "processx", "ps", "digest")
 missing <- required[!vapply(required, requireNamespace, logical(1), quietly = TRUE)]
 if (length(missing)) stop("Missing dependencies: ", paste(missing, collapse = ", "), ". Run scripts/install.R first.")
 port_arg <- grep("^--port=", args, value = TRUE)
@@ -26,7 +26,7 @@ if (Sys.getenv("RDATACRAFT_DESKTOP") == "1") {
     later::later(watch_parent, 2)
   }
 }
-cat("\n  RDataCraft 0.6.1\n  Open http://127.0.0.1:", port,
+cat("\n  RDataCraft 0.7\n  Open http://127.0.0.1:", port,
     "\n  Keep this window open. Press Control+C to stop.\n\n", sep = "")
 shiny::runApp(root, host = "127.0.0.1", port = port,
               launch.browser = !"--no-browser" %in% args, display.mode = "normal")

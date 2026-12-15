@@ -1,3 +1,13 @@
+# v0.7
+
+- Correct small-scale bound detection, remove the four-parameter Hill ceiling and handle zero-dose controls. Distinguish fixed coefficients and joint residual diagnostics.
+- Add matched tests at each X, nested curve comparisons, longitudinal random-intercept models, inverse dose estimates, bootstrap intervals and outlier review on a worksheet copy.
+- Export reproducible R bundles from preset and Advanced R analyses. Reuse completed fits across graph edits and run nonlinear fits in a separate R process.
+- Add local analysis checks, Methods drafts, focused AI prompts and elapsed request time. Share calculated pointwise comparisons without plotted coordinates.
+- Offer recovery of unsaved desktop studies after interruption.
+- Add Analysis section shortcuts and a compact graph layout for smaller screens. Keep the edited cell visible after pasting into long tables.
+- Clear the conversation when switching AI accounts, providers or models.
+
 # v0.6.1
 
 - Use the standard Hill coefficient in dose-response results, constraints and exports.

@@ -28,12 +28,18 @@ class Window(Gtk.ApplicationWindow):
   menu('Help',[('Examples & analysis guide',lambda:self.command('help')),('Check for Updates…',lambda:self.command('check-updates')),('About RDataCraft',lambda:self.alert(f'RDataCraft v{VERSION}\nScientific plotting and statistics powered by R.\nGPL-3.0; notices included with the app.'))])
   self.context=WebKit2.WebContext.new_ephemeral();manager=WebKit2.UserContentManager();manager.connect('script-message-received::rdatacraft',self.on_message);manager.register_script_message_handler('rdatacraft')
   self.web=WebKit2.WebView(web_context=self.context,user_content_manager=manager)
+  self.preserve_recovery=False
+  self.close_after_save=None
+  self.web.connect('web-process-terminated',self.on_web_process_terminated)
   self.web.connect('decide-policy',self.policy);self.web.connect('create',self.create_external);self.context.connect('download-started',self.on_download)
   self.web.connect('permission-request',lambda _,request: (request.deny() or True))
   box.pack_start(self.web,True,True,0);self.show_all()
   env=dict(os.environ,RDATACRAFT_DESKTOP='1',RDATACRAFT_NATIVE_HOST='gtk',RDATACRAFT_PARENT_PID=str(os.getpid()),RDATACRAFT_RUNTIME=str(BACKEND/'runtime'),R_LIBS_USER=str(BACKEND/'runtime/library'))
   # Keep system R and its recommended packages under Ubuntu package management.
   env.pop('R_HOME',None);env.pop('RHOME',None)
+  import uuid
+  self.recovery=Path(GLib.get_user_data_dir())/'RDataCraft'/'Recovery'/f'{os.getpid()}-{uuid.uuid4().hex}.rdcraft'
+  env['RDATACRAFT_RECOVERY_FILE']='' if app.test_folder else str(self.recovery)
   if app.test_folder:
    env['RDATACRAFT_USER_LIBRARY']=str(app.test_folder/'optional-library');env['RDATACRAFT_AI_PROFILE']=str(app.test_folder/'ai-profile')
   self.engine=subprocess.Popen(['/usr/bin/R','--vanilla','--slave','--file='+str(BACKEND/'scripts/run.R'),'--args','--no-browser','--port='+str(self.port)],cwd=BACKEND,env=env,stdin=subprocess.DEVNULL,stdout=self.log,stderr=subprocess.STDOUT,start_new_session=True)
@@ -72,6 +78,11 @@ class Window(Gtk.ApplicationWindow):
   url=action.get_request().get_uri()
   if action.is_user_gesture() and url.startswith(('https://','http://')) and not self.trusted(url):Gio.AppInfo.launch_default_for_uri(url,None)
   return None
+ def on_web_process_terminated(self,view,reason):
+  if self.stopping:return
+  self.preserve_recovery=True
+  self.saving_close=False;self.close_after_save=None
+  self.alert('The interface stopped. Restart RDataCraft to check for an unsaved study on the welcome screen.')
  def on_message(self,manager,result):
   if not self.trusted(self.web.get_uri()):return
   try:
@@ -82,6 +93,11 @@ class Window(Gtk.ApplicationWindow):
     elif self.new:self.send(dict(type='new'))
    elif kind=='document':
     self.dirty=bool(body.get('dirty'));self.path=body.get('path') or None;self.set_title((body.get('name') or 'Untitled study')+' — RDataCraft')
+    # The R engine checks the saved file against the current document. Edits
+    # made during the download must keep the window open.
+    if self.saving_close and self.close_after_save and self.path==self.close_after_save:
+     self.saving_close=False;self.close_after_save=None
+     if not self.dirty:self.shutdown();self.destroy()
    elif kind=='command':
     name=body.get('name')
     if name=='new':self.app.open_window(new=True)
@@ -106,25 +122,34 @@ class Window(Gtk.ApplicationWindow):
    name=Path(suggested).name;state['project']=Path(name).suffix.lower() in ('.rdcraft','.rdatacraft')
    target=self.next_destination;self.next_destination=None
    if target is None and state['project'] and self.path and not self.force_save:target=self.path
-   self.force_save=False
+   if state['project']:self.force_save=False
    if target is None:
     dialog=Gtk.FileChooserDialog(title='Save study' if state['project'] else 'Export file',transient_for=self,action=Gtk.FileChooserAction.SAVE);dialog.set_do_overwrite_confirmation(True);dialog.set_current_name(name);dialog.add_buttons('Cancel',Gtk.ResponseType.CANCEL,'Save',Gtk.ResponseType.OK)
     if dialog.run()==Gtk.ResponseType.OK:target=dialog.get_filename()
     dialog.destroy()
-   if target is None:self.saving_close=False;item.cancel();return True
+   if target is None:
+    if state['project']:self.saving_close=False
+    item.cancel();return True
    try:
     state['destination']=Path(target).resolve();fd,temporary=tempfile.mkstemp(prefix='.rdatacraft-',suffix='.tmp',dir=state['destination'].parent);os.close(fd);state['temp']=Path(temporary);item.set_allow_overwrite(True);item.set_destination(state['temp'].as_uri())
    except OSError:
-    self.saving_close=False;item.cancel();self.alert('This location is not writable. Choose Save As and select a folder in your home directory.')
+    if state['project']:self.saving_close=False
+    item.cancel();self.alert('This location is not writable. Choose Save As and select a folder in your home directory.')
    return True
-  def failed(item,error):state['failed']=True;self.saving_close=False
+  def failed(item,error):
+   state['failed']=True
+   if state['project']:self.saving_close=False
   def finished(item):
    try:
     if state['temp'] and not state['failed']:
      os.replace(state['temp'],state['destination'])
-     if state['project']:self.send(dict(type='saved',path=str(state['destination'])))
-     if self.saving_close:self.dirty=False;self.shutdown();self.destroy()
-   except OSError as error:self.saving_close=False;self.alert(str(error))
+     if state['project']:
+      path=str(state['destination'])
+      if self.saving_close:self.close_after_save=path
+      self.send(dict(type='saved',path=path))
+   except OSError as error:
+    if state['project']:self.saving_close=False
+    self.alert(str(error))
    finally:
     if state['temp']:state['temp'].unlink(missing_ok=True)
     self.downloads.pop(item,None)
@@ -132,10 +157,11 @@ class Window(Gtk.ApplicationWindow):
  def alert(self,text):
   dialog=Gtk.MessageDialog(transient_for=self,modal=True,message_type=Gtk.MessageType.INFO,buttons=Gtk.ButtonsType.OK,text=text);dialog.run();dialog.destroy()
  def on_close(self,*_):
-  if self.dirty:
+  if self.dirty and not self.preserve_recovery:
+   self.saving_close=False;self.close_after_save=None
    dialog=Gtk.MessageDialog(transient_for=self,modal=True,message_type=Gtk.MessageType.QUESTION,text='Save changes before closing?');dialog.add_buttons('Cancel',Gtk.ResponseType.CANCEL,'Don’t save',Gtk.ResponseType.NO,'Save',Gtk.ResponseType.YES);response=dialog.run();dialog.destroy()
-   if response==Gtk.ResponseType.CANCEL:return True
    if response==Gtk.ResponseType.YES:self.saving_close=True;self.save();return True
+   if response!=Gtk.ResponseType.NO:return True
   self.shutdown();return False
  def shutdown(self):
   if self.stopping:return
@@ -146,6 +172,9 @@ class Window(Gtk.ApplicationWindow):
    except (ProcessLookupError,subprocess.TimeoutExpired):
     try:os.killpg(self.engine.pid,signal.SIGKILL);self.engine.wait(timeout=2)
     except (ProcessLookupError,subprocess.TimeoutExpired):pass
+   if not self.preserve_recovery:
+    try:self.recovery.unlink(missing_ok=True)
+    except OSError:pass
   self.log.close();self.temp.cleanup()
 
 class App(Gtk.Application):

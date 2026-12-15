@@ -55,7 +55,7 @@ pc_portable_ai <- function(deliver,command=NULL,timeout=180) {
     exe<-executable();if(is.null(exe$binary)) {result(id,FALSE,'Codex CLI was not found. Install and sign in, or use local tools.');return(invisible(NULL))}
     tryCatch({
       if(!is.character(body$prompt) || nchar(body$prompt,type='bytes')>24000 || !is.list(body$schema) || !is.list(body$context)) stop('Invalid request')
-      payload<-jsonlite::toJSON(list(user_request=body$prompt,context=body$context,recent_conversation=body$history),auto_unbox=TRUE,null='null')
+      payload<-pc_ai_payload(body)
       if(nchar(payload,type='bytes')>350000) stop('The assistant context is too large.')
       folder<<-tempfile('RDataCraft-AI-');dir.create(folder,mode='0700');Sys.chmod(folder,'0700')
       input<-file.path(folder,'request.txt');output<-file.path(folder,'response.json');schema<-file.path(folder,'response-schema.json')

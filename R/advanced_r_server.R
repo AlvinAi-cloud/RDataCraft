@@ -32,7 +32,7 @@ pc_r_ui <- function() shiny::tagList(
   shiny::p(class='inline-note','⌘ / Ctrl + Enter runs the reviewed script. Custom R has your account permissions; review code before running. data and data_raw are independent copies of the selected input.')),
  shiny::div(class='card-surface r-results-panel',shiny::h3('Saved analyses & results'),
   shiny::selectInput('r_saved','Saved analysis',choices=c('No saved analyses'='')),
-  shiny::div(class='r-analysis-tools',shiny::actionButton('r_load_saved','Load saved analysis'),shiny::actionButton('r_delete','Delete selected…'),shiny::downloadButton('r_export_script','R script'),shiny::downloadButton('r_export_report','Analysis report')),
+  shiny::div(class='r-analysis-tools',shiny::actionButton('r_load_saved','Load saved analysis'),shiny::actionButton('r_delete','Delete selected…'),shiny::downloadButton('r_export_script','R script'),shiny::downloadButton('r_export_repro','Export reproducible R analysis'),shiny::downloadButton('r_export_report','Analysis report')),
   shiny::uiOutput('r_results'),
   shiny::selectInput('r_result_table','Result table',choices=character()),
   shiny::div(class='r-analysis-tools',shiny::actionButton('r_import_table','Add result as data table'),shiny::downloadButton('r_export_table','Table CSV'),shiny::downloadButton('r_export_svg','Figure SVG'),shiny::downloadButton('r_export_pdf','Figure PDF')))))
@@ -88,6 +88,7 @@ pc_r_server <- function(input,output,session,capture,records,set_records,open_pa
  shiny::observeEvent(selected(),{r<-selected();tables<-if(is.null(r)) list() else r$result$tables;shiny::updateSelectInput(session,'r_result_table',choices=if(length(tables)) setNames(as.character(seq_along(tables)),vapply(tables,function(t)t$name,character(1))) else character())},ignoreNULL=FALSE)
  chosen_table<-function() {r<-selected();shiny::req(r);i<-suppressWarnings(as.integer(input$r_result_table));if(length(i)!=1 || is.na(i) || i<1 || i>length(r$result$tables)) stop('Choose a result table.');r$result$tables[[i]]}
  shiny::observeEvent(input$r_import_table,attempt({t<-chosen_table();add_result(pc_read_text(t$data_tsv,'\t'),paste('R result ·',t$name));status('Added an independent editable data table. The saved R result remains a snapshot.')}))
+ output$r_export_repro<-shiny::downloadHandler(filename='RDataCraft-advanced-analysis.zip',contentType='application/zip',content=function(file){shiny::req(selected());pc_repro_bundle(file,advanced=selected())})
  output$r_export_script<-shiny::downloadHandler(filename='rdatacraft-advanced-analysis.R',content=function(file) {r<-selected();shiny::req(r);writeLines(c(paste('# Input snapshot:',r$source_name),paste('# Required packages:',r$packages),'# data must be supplied as a data frame. See the saved study for exact input.',r$code),file,useBytes=TRUE)})
  output$r_export_table<-shiny::downloadHandler(filename='rdatacraft-r-result.csv',content=function(file) utils::write.csv(pc_read_text(chosen_table()$data_tsv,'\t'),file,row.names=FALSE))
  output$r_export_svg<-shiny::downloadHandler(filename='rdatacraft-r-figure.svg',content=function(file) {z<-selected()$result;shiny::req(nzchar(z$svg));writeLines(z$svg,file,useBytes=TRUE)},contentType='image/svg+xml')

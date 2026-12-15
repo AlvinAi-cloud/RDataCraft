@@ -4,6 +4,7 @@ pc_xy_comparisons <- function(n,s) {
   groups<-c(s$xy_compare_group1,s$xy_compare_group2)
   for(i in 1:2) if(!nzchar(groups[i])) groups[i]<-if(length(n$groups)>=i) n$groups[i] else ""
   if(any(!groups %in% n$groups) || groups[1]==groups[2]) stop("Choose two different existing Y series for X-value comparisons.",call.=FALSE)
+  paired<-identical(s$xy_compare_test,"paired")
   correction<-s$xy_compare_correction
   if(!correction %in% c("holm","bonferroni","none")) stop("Choose a supported X-value comparison correction.",call.=FALSE)
   d<-n$data[n$data$group %in% groups,,drop=FALSE]
@@ -11,12 +12,21 @@ pc_xy_comparisons <- function(n,s) {
   if(!length(xs)) stop("Enter observations for the selected Y series.",call.=FALSE)
   rows<-lapply(xs,function(x) {
     a<-d$value[d$x==x & d$group==groups[1]];b<-d$value[d$x==x & d$group==groups[2]]
+    dropped <- 0L
+    if(paired) {
+      part <- function(g) d[d$x==x & d$group==g,c("row_id","replicate","value")]
+      matched <- merge(part(groups[1]),part(groups[2]),by=c("row_id","replicate"))
+      dropped <- length(a)+length(b)-2*nrow(matched)
+      a<-matched$value.x; b<-matched$value.y
+    }
     avg<-function(v) if(length(v)) mean(v) else NA_real_
     r<-data.frame(x=x,group1=groups[1],group2=groups[2],n1=length(a),n2=length(b),
       mean1=avg(a),mean2=avg(b),estimate=avg(a)-avg(b),ci_low=NA_real_,ci_high=NA_real_,
       statistic=NA_real_,df=NA_real_,p_raw=NA_real_,p=NA_real_,significance="",status="Not tested",detail="",stringsAsFactors=FALSE)
-    if(min(length(a),length(b))<2L) {r$detail<-"Needs at least two observed replicates in each series at this X.";return(r)}
-    test<-tryCatch(stats::t.test(a,b,paired=FALSE,var.equal=FALSE,alternative="two.sided",conf.level=.95),error=identity)
+    r$test<-if(paired) "Paired" else "Welch"; r$unmatched_values<-dropped
+    if(dropped)r$detail<-paste(dropped,"unmatched observation(s) excluded.")
+    if(min(length(a),length(b))<2L) {r$detail<-if(paired) "Needs at least two complete matching pairs." else "Needs at least two observed replicates in each series at this X.";return(r)}
+    test<-tryCatch(stats::t.test(a,b,paired=paired,var.equal=FALSE,alternative="two.sided",conf.level=.95),error=identity)
     if(inherits(test,"error")) {r$detail<-conditionMessage(test);return(r)}
     if(!is.finite(test$p.value)) {r$detail<-"A finite test result could not be estimated.";return(r)}
     r$ci_low<-test$conf.int[1];r$ci_high<-test$conf.int[2];r$statistic<-unname(test$statistic)
@@ -27,11 +37,11 @@ pc_xy_comparisons <- function(n,s) {
   if(any(valid)) tab$p[valid]<-stats::p.adjust(tab$p_raw[valid],method=correction,n=nrow(tab))
   tab$significance<-pc_stars(tab$p);tab$correction<-correction;tab$family_size<-nrow(tab)
   label<-switch(correction,holm="Holm",bonferroni="Bonferroni",none="No correction")
-  notes<-c(paste0(groups[1]," minus ",groups[2],": independent two-sided Welch t test at each matching X value, using observed replicates, not curve predictions or fitted means."),
+  notes<-c(paste0(groups[1]," minus ",groups[2],": ",if(paired)"two-sided paired t test (matching row and replicate, complete pairs only)" else "independent two-sided Welch t test"," at each matching X value, using observed replicates, not curve predictions or fitted means."),
     paste0(label," across a family of ",nrow(tab)," X values; ",sum(valid)," tests estimable. Unavailable tests remain in the correction family and have no P value or significance label."),
     "Difference confidence intervals are individual 95% intervals, not multiplicity-adjusted intervals. Significance labels use the displayed P values (adjusted when a correction is selected; P ≤ 0.05).",
-    "Within each group, replicates must represent independent experimental units. These pointwise tests do not test differences between fitted curves or a treatment-by-time interaction. Matched/paired comparisons and longitudinal models require an appropriate Advanced R analysis.")
-  list(table=tab,notes=notes,groups=groups,correction=correction,correction_label=label,family_size=nrow(tab),tested=sum(valid))
+    "Within each group, replicates must represent independent experimental units. These pointwise tests do not test differences between fitted curves or a treatment-by-time interaction.")
+  list(table=tab,notes=notes,groups=groups,test=if(paired)"Paired" else "Welch",correction=correction,correction_label=label,family_size=nrow(tab),tested=sum(valid))
 }
 
 pc_xy_attach_comparisons <- function(analysis,result) {
@@ -46,7 +56,7 @@ pc_xy_comparison_layers <- function(plot,n,s,result,analysis) {
   if(is.null(result) || !isTRUE(s$show_p) || s$graph=="residual") return(plot)
   ann<-result$table
   ann<-ann[is.finite(ann$p) & (!isTRUE(s$xy_compare_significant_only) | ann$p<=.05),,drop=FALSE]
-  caption<-paste0(paste(result$groups,collapse=" vs ")," · Welch · ",result$correction_label," over ",result$family_size," X values")
+  caption<-paste0(paste(result$groups,collapse=" vs ")," · ",result$test," · ",result$correction_label," over ",result$family_size," X values")
   existing<-plot$labels$caption
   plot<-plot+ggplot2::labs(caption=paste(c(if(!is.null(existing)) existing,paste(strwrap(caption,width=58),collapse="\n")),collapse="\n"))
   if(!nrow(ann)) return(plot)

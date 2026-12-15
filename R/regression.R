@@ -25,6 +25,30 @@ pc_fit_data <- function(n,group,options=list()) {
   if(any(!is.finite(a$.weight) | a$.weight<=0)) stop("Fitting weights are not finite and positive.",call.=FALSE)
   list(data=a,raw_n=raw_n,mode=mode,weighting=weighting)
 }
+# Bounds internal to the numerical solver are as consequential for inference as
+# user-entered bounds. Keep the fitted values, but flag and mask the affected
+# uncertainty estimates in both the results and supplementary analyses.
+pc_solver_intervals <- function(co, se, lower, upper, df, profile, predict_at, a) {
+  hits <- pc_bound_hits(co,lower,upper)
+  targets <- setdiff(names(co),hits)
+  if (profile) {
+    limits <- matrix(NA_real_,length(co),2L,dimnames=list(names(co),NULL))
+    limits[targets,] <- pc_profile_parameters(co,se,lower,upper,names(co),targets,
+                                               predict_at,a$value,a$.weight,df)
+  } else {
+    margin <- qt(.975,df)*se
+    limits <- cbind(co-margin,co+margin)
+    limits[hits,] <- NA_real_
+  }
+  se[hits] <- NA_real_
+  list(se=se,limits=limits,at_bound=names(co) %in% hits)
+}
+
+pc_solver_warning <- function(names_at_bound) {
+  if (length(names_at_bound)) paste0("Fit warning: ",paste(names_at_bound,collapse=", "),
+    " reached a numerical fitting bound. Standard errors and intervals for those parameters are omitted.")
+}
+
 pc_regression <- function(n,method,group,options=list()) {
   prep <- pc_fit_data(n,group,options); a <- prep$data
   degree <- switch(method,origin=1L,linear=1L,quadratic=2L,cubic=3L,logarithmic=1L,NA_integer_)
@@ -65,15 +89,18 @@ pc_regression <- function(n,method,group,options=list()) {
   if(is.null(covariance) || any(!is.finite(covariance))) stop("Parameter uncertainty is not identifiable. Use a simpler model or add data spanning the curve.",call.=FALSE)
   se <- sqrt(diag(covariance)); df <- df.residual(fit)
   if(df<=0 || any(!is.finite(se))) stop("There are too few residual degrees of freedom to estimate uncertainty.",call.=FALSE)
-  crit <- qt(.975,df); estimate <- co; low <- co-crit*se; high <- co+crit*se
-  profile <- inherits(fit,"nls") && !isFALSE(options$profile_ci)
-  if (profile) {
+  estimate <- co
+  nonlinear <- inherits(fit,"nls")
+  profile <- nonlinear && !isFALSE(options$profile_ci)
+  if (nonlinear) {
     rhs <- specs$formula[[3L]]
     predict_at <- function(p) eval(rhs, c(as.list(p), list(x=a$x)), environment(specs$formula))
-    limits <- pc_profile_parameters(co, se, lower, upper, names(co), names(co),
-                                    predict_at, a$value, a$.weight, df)
-    low[] <- limits[,1]
-    high[] <- limits[,2]
+    uncertainty <- pc_solver_intervals(co,se,lower,upper,df,profile,predict_at,a)
+    se <- uncertainty$se
+    low <- uncertainty$limits[,1]
+    high <- uncertainty$limits[,2]
+  } else {
+    crit <- qt(.975,df); low <- co-crit*se; high <- co+crit*se
   }
   positive_parameters <- startsWith(names(co),"log")
   estimate[positive_parameters] <- exp(co[positive_parameters]);low[positive_parameters] <- exp(low[positive_parameters]);high[positive_parameters] <- exp(high[positive_parameters]);se[positive_parameters] <- se[positive_parameters]*estimate[positive_parameters]
@@ -81,7 +108,8 @@ pc_regression <- function(n,method,group,options=list()) {
   grid <- data.frame(x=seq(min(a$x),max(a$x),length.out=240))
   r <- pc_result(n,method);r$n <- nrow(a)
   r$parameters <- data.frame(parameter=parameter_names,estimate=as.numeric(estimate),se=as.numeric(se),ci_low=as.numeric(low),ci_high=as.numeric(high))
-  if (profile) r$parameters$ci_method <- "Profile likelihood"
+  if (nonlinear) r$parameters$constraint <- ifelse(uncertainty$at_bound,"At bound","Free")
+  if (profile) r$parameters$ci_method <- ifelse(uncertainty$at_bound,NA_character_,"Profile likelihood")
   r$curve <- data.frame(x=grid$x,fit=as.numeric(predict(fit,grid)))
   if(any(!is.finite(r$curve$fit))) stop("The fitted curve contains nonfinite predictions.",call.=FALSE)
   if(inherits(fit,"lm")) {
@@ -97,6 +125,7 @@ pc_regression <- function(n,method,group,options=list()) {
   if(is.finite(r$p)) r$metrics<-rbind(r$metrics,pc_metric("P value (slope = 0)",pc_fmt(r$p)))
   r$notes <- c(paste("Least squares on the original Y scale.",equation),
     if(inherits(fit,"lm")) "Parameter t intervals and a 95% confidence band for the fitted mean are shown. This is not a prediction band." else if(profile) pc_profile_note(),
+    if(nonlinear) pc_solver_warning(parameter_names[uncertainty$at_bound]),
     "Fits assume independent observations. Technical repeats are not independent biological replicates. Inspect residuals and parameter uncertainty; R squared alone does not establish model adequacy.",
     "AIC values are comparable only for models fit to the same observations, response scale and weighting convention. No automatic best-model claim is made.")
   r

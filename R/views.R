@@ -46,7 +46,7 @@ pc_view_catalog <- function(book) {
   })
   do.call(rbind, rows)
 }
-pc_layout_plots <- function(book, selected) {
+pc_layout_plots <- function(book, selected, calculate=function(n,s) pc_analyze(n,s$method,s$group1,s$group2,s)) {
   if (!length(selected)) stop("Select linked graph views for the layout.", call. = FALSE)
   if (length(selected) > 8) stop("A layout supports up to eight panels.", call. = FALSE)
   lapply(selected, function(key) {
@@ -57,7 +57,7 @@ pc_layout_plots <- function(book, selected) {
     s <- v$settings
     tryCatch({
       n <- pc_normalize(pc_read_text(sh$data_tsv, "\t"), s$layout)
-      a <- pc_analyze(n, s$method, s$group1, s$group2, s)
+      a <- calculate(n,s)
       pc_plot(n, s, a)
     }, error = function(e) stop(paste(sh$name, v$name, conditionMessage(e), sep = " · "), call. = FALSE))
   })

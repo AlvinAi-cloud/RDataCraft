@@ -150,6 +150,12 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
     }
     var isAutomatedSession: Bool { coordinator?.testFolder != nil }
     var backend: URL { Bundle.main.resourceURL!.appendingPathComponent("RDataCraft", isDirectory: true) }
+    var recoveryURL: URL {
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let folder = Bundle.main.bundleIdentifier?.hasSuffix(".preview") == true ? "RDataCraft/Preview Recovery" : "RDataCraft/Recovery"
+        return base.appendingPathComponent(folder, isDirectory: true).appendingPathComponent("\(ProcessInfo.processInfo.processIdentifier)-\(identifier).rdcraft")
+    }
+    private var preserveRecovery = false
     var temporaryFolder: URL { fm.temporaryDirectory.appendingPathComponent("RDataCraft-\(ProcessInfo.processInfo.processIdentifier)-\(identifier)", isDirectory: true) }
 
     func start() {
@@ -310,6 +316,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         environment["RDATACRAFT_DESKTOP"] = "1"
         environment["RDATACRAFT_PARENT_PID"] = String(ProcessInfo.processInfo.processIdentifier)
         if isAutomatedSession { environment["RDATACRAFT_USER_LIBRARY"] = coordinator!.testFolder!.appendingPathComponent("optional-R-library").path; environment["RDATACRAFT_AI_PROFILE"] = coordinator!.testFolder!.appendingPathComponent("ai-profile").path }
+        environment["RDATACRAFT_RECOVERY_FILE"] = isAutomatedSession ? "" : recoveryURL.path
         worker.environment = environment
         let output = Pipe()
         worker.standardOutput = output; worker.standardError = output
@@ -532,6 +539,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
             let deadline = Date().addingTimeInterval(2)
             while process.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
             if process.isRunning { Darwin.kill(process.processIdentifier, SIGKILL) }
+            if !isAutomatedSession && !preserveRecovery { try? fm.removeItem(at: recoveryURL) }
         }
         try? logHandle?.close()
         try? fm.removeItem(at: temporaryFolder)
@@ -603,14 +611,14 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         if (error as NSError).code != NSURLErrorCancelled { fail("The file could not be exported. Check the analysis and figure settings.\n\(error.localizedDescription)") }
     }
     func cancelSave() { forceSaveAs = false; afterSaving = nil; if waitingToQuit { waitingToQuit = false; coordinator?.cancelQuit() } }
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail("The interface process stopped. Reopen RDataCraft to start a new session.") }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { preserveRecovery = true; fail("The interface process stopped. Reopen RDataCraft to start a new session.") }
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if [#selector(about),#selector(showHelp),#selector(showLog)].contains(menuItem.action) { return true }
         if [#selector(saveProject),#selector(saveAs),#selector(exportSVG),#selector(exportPDF),#selector(exportPNG),#selector(exportLayoutPDF),#selector(showData),#selector(showAnalysis),#selector(showFigure),#selector(showLayout),#selector(toggleInspector),#selector(copyVector)].contains(menuItem.action) { return ready && hasDocument }
         return ready
     }
     @objc func about() {
-        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "RDataCraft", .applicationVersion: "v0.6.1", .credits: NSAttributedString(string: "Scientific plotting and statistics\nR-powered data analysis and publication-ready figures.\nAvailable for Mac, Windows and Ubuntu.")])
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "RDataCraft", .applicationVersion: "v0.7", .credits: NSAttributedString(string: "Scientific plotting and statistics\nR-powered data analysis and publication-ready figures.\nAvailable for Mac, Windows and Ubuntu.")])
     }
     @objc func showExamples() { send(["type":"examples"]) }
     @objc func showHelp() {
@@ -646,7 +654,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
             try await Task.sleep(nanoseconds: 200_000_000)
         }
         if let folder = testFolder {
-            let diagnostic = try? await webView.evaluateJavaScript("JSON.stringify({graph:JSON.parse(document.querySelector('#rdatacraft-interaction')?.textContent || 'null'),currentToken:document.getElementById('figure')?.dataset.currentToken,inputs:Object.fromEntries(['layout','graph','method','worksheet','graph_view','y_min','y_max','group1','group2','series_styles'].map(id=>[id,document.getElementById(id)?.value])),errors:Array.from(document.querySelectorAll('.shiny-output-error')).map(e=>({id:e.id,text:e.textContent})),busy:document.documentElement.classList.contains('shiny-busy'),images:Array.from(document.querySelectorAll('#figure img,#layout_figure img')).map(i=>({src:i.getAttribute('src')?.slice(0,180),complete:i.complete,width:i.naturalWidth,height:i.naturalHeight}))})")
+            let diagnostic = try? await webView.evaluateJavaScript("JSON.stringify({analysis:{body:document.body.className,tableHeight:document.querySelector('#analysis_metrics table')?.offsetHeight,metricHeight:document.querySelector('#analysis_metrics')?.offsetHeight,jumps:document.querySelector('.analysis-jumps')?.offsetWidth,status:document.getElementById('analysis_status')?.textContent},graph:JSON.parse(document.querySelector('#rdatacraft-interaction')?.textContent || 'null'),currentToken:document.getElementById('figure')?.dataset.currentToken,inputs:Object.fromEntries(['layout','graph','method','worksheet','graph_view','y_min','y_max','group1','group2','series_styles'].map(id=>[id,document.getElementById(id)?.value])),errors:Array.from(document.querySelectorAll('.shiny-output-error')).map(e=>({id:e.id,text:e.textContent})),busy:document.documentElement.classList.contains('shiny-busy'),images:Array.from(document.querySelectorAll('#figure img,#layout_figure img')).map(i=>({src:i.getAttribute('src')?.slice(0,180),complete:i.complete,width:i.naturalWidth,height:i.naturalHeight}))})")
             if let text = diagnostic as? String { try? text.write(to: folder.appendingPathComponent("timeout-state.json"), atomically: true, encoding: .utf8) }
             if let snapshot = try? await webView.takeSnapshot(configuration: nil), let png = try? imageData(snapshot) { try? png.write(to: folder.appendingPathComponent("timeout.png")) }
         }
@@ -755,7 +763,8 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         try await waitUntil("document.getElementById('grid_selection').textContent.includes('Row 14 · Column 2')")
         try nativePaste("999")
         try await waitUntil("document.querySelector('#data_grid tbody tr:nth-child(14) td:nth-child(2)')?.textContent === '999' && document.querySelector('#data_grid tbody td')?.textContent === '1'")
-        try await waitUntil("document.querySelector('#data_grid .dataTables_scrollBody').scrollTop > 0")
+        try await waitUntil("(()=>{const grid=document.querySelector('#data_grid .dataTables_scrollBody'),cell=grid.querySelector('tr:nth-child(14) td:nth-child(2).grid-anchor');if(!cell)return false;const r=cell.getBoundingClientRect(),box=grid.getBoundingClientRect(),frame=grid.closest('.content').getBoundingClientRect();return grid.scrollTop>0 && r.top>=Math.max(box.top,frame.top)-1 && r.bottom<=Math.min(box.bottom,frame.bottom)+1 && cell.textContent==='999'})()")
+        try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("row-14.png"))
         // Arrow navigation follows observations across the former page boundary.
         _ = try await webView.evaluateJavaScript("document.querySelector('#data_grid tbody tr:nth-child(12) td:nth-child(2)').click();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}))")
         try await waitUntil("document.getElementById('grid_selection').textContent.includes('Row 13 · Column 2') && document.activeElement === document.querySelector('#data_grid tbody tr:nth-child(13) td:nth-child(2)')")
@@ -781,7 +790,19 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         let capture = try await webView.takeSnapshot(configuration: nil)
         try imageData(capture).write(to: folder.appendingPathComponent("direct-grid-paste.png"))
         _ = try await webView.evaluateJavaScript("document.querySelector('.transform-card').scrollIntoView({block:'center'})")
-        try await waitUntil("(()=>{const button=document.getElementById('apply_transform').getBoundingClientRect(),controls=['transform_kind','transform_control'].map(id=>document.getElementById(id).selectize.$control[0].getBoundingClientRect());return button.width>0 && button.height>0 && controls.every(control=>control.width>0 && (button.top>=control.bottom+12 || (button.left>=control.right && Math.abs(button.bottom-control.bottom)<2)));})()")
+        // Log10 has no reference group. Check the real target picker, then
+        // select a transform that also needs a control and verify all three.
+        let aligned = """
+        (ids => {
+          const button=document.getElementById('apply_transform').getBoundingClientRect();
+          const controls=ids.map(id=>document.getElementById(id).selectize.$control[0].getBoundingClientRect());
+          return button.width>0 && button.height>0 && controls.every(c=>c.width>0 &&
+            (button.top>=c.bottom+12 || (button.left>=c.right && Math.abs(button.bottom-c.bottom)<2)));
+        })
+        """
+        try await waitUntil("document.getElementById('transform_control').selectize.$control[0].offsetWidth===0 && " + aligned + "(['transform_kind','transform_target'])")
+        _ = try await webView.evaluateJavaScript("document.getElementById('transform_kind').selectize.setValue('percent_control')")
+        try await waitUntil(aligned + "(['transform_kind','transform_target','transform_control'])")
         let transformCapture = try await webView.takeSnapshot(configuration:nil)
         try imageData(transformCapture).write(to:folder.appendingPathComponent("transform-controls.png"))
         _ = try await webView.evaluateJavaScript("document.getElementById('nav_analysis').click()")
@@ -860,7 +881,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         nextTestDestination = xyStudy;saveAs();try await waitForFile(xyStudy)
         let xySaved = try JSONSerialization.jsonObject(with:Data(contentsOf:xyStudy)) as? [String:Any]
         guard let xySettings = xySaved?["settings"] as? [String:Any],xySettings["fit_scope"] as? String == "all",xySettings["xy_connections"] as? String == "none" else {throw HostError.failed("XY fitting controls were not saved.")}
-        return ["native Paste into selected grid cell", "rectangular paste CRLF", "whole-block undo and redo", "header paste and row expansion", "all 30 rows in one scrolling sheet", "absolute row 14 paste and preserved scroll", "arrow navigation across former page boundary", "redundant example sections removed", "transform action aligns with selection fields", "compact method selector opens a large visible dropdown and changes analysis", "browser clipboard event", "bulk paste from inline editor", "inline bulk paste is one undo action", "atomic invalid paste rejection", "ordinary text-field paste", "pasted headers and observations saved", "inline table heading rename", "navigator rename cancellation", "navigator rename on blur", "XY triplicate creation and grouped headers", "clipboard entry into replicate subcolumns", "replicate mean/error graph", "inch canvas controls", "actual-size pixel dimensions", "fit to window scales without changing export size", "restore actual size", "table names and replicates saved", "exact inch SVG export", "two independent fitted curves on mean/error graph", "graph shortcut fits every series", "fitted curves toggle independently of connections", "two fitted series on scatter graph", "XY fitting controls saved"]
+        return ["native Paste into selected grid cell", "rectangular paste CRLF", "whole-block undo and redo", "header paste and row expansion", "all 30 rows in one scrolling sheet", "absolute row 14 paste and preserved scroll", "Log10 targeting and conditional control selection", "arrow navigation across former page boundary", "redundant example sections removed", "transform action aligns with selection fields", "compact method selector opens a large visible dropdown and changes analysis", "browser clipboard event", "bulk paste from inline editor", "inline bulk paste is one undo action", "atomic invalid paste rejection", "ordinary text-field paste", "pasted headers and observations saved", "inline table heading rename", "navigator rename cancellation", "navigator rename on blur", "XY triplicate creation and grouped headers", "clipboard entry into replicate subcolumns", "replicate mean/error graph", "inch canvas controls", "actual-size pixel dimensions", "fit to window scales without changing export size", "restore actual size", "table names and replicates saved", "exact inch SVG export", "two independent fitted curves on mean/error graph", "graph shortcut fits every series", "fitted curves toggle independently of connections", "two fitted series on scatter graph", "XY fitting controls saved"]
     }
     func graphTest(_ folder:URL) async throws -> [String] {
         func js(_ code:String) async throws {_ = try await webView.evaluateJavaScript("(()=>{\(code);return null;})()")}
@@ -1033,7 +1054,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         _ = try await webView.evaluateJavaScript("document.getElementById('add_tutorial').click()")
         try await waitUntil("document.getElementById('layout').value==='multiple' && document.getElementById('method').value==='pca' && document.querySelector('#pca_scree tbody tr')!==null && !document.documentElement.classList.contains('shiny-busy')")
         try await waitUntil("document.getElementById('pca_variable_pick').selectize.items.length===5 && !document.getElementById('pca_variable_pick').selectize.items.includes('SampleID') && document.querySelector('#pca_scores .dataTables_info')?.textContent.includes('12 entries')===true")
-        try await waitUntil("document.querySelector('.version-label')?.textContent.includes('v0.6.1')===true && Object.keys(document.getElementById('graph_view').selectize.options).length===3")
+        try await waitUntil("document.querySelector('.version-label')?.textContent.includes('v0.7')===true && Object.keys(document.getElementById('graph_view').selectize.options).length===3")
         try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("pca-analysis.png"))
         for key in ["scores","loadings","scree","preprocessing"] {
             let file=folder.appendingPathComponent("pca-\(key).csv")
@@ -1048,7 +1069,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         let file=folder.appendingPathComponent("PCA teaching workflow.rdatacraft")
         nextTestDestination=file;saveAs();try await waitForFile(file)
         let saved=try JSONSerialization.jsonObject(with:Data(contentsOf:file)) as? [String:Any]
-        guard saved?["app_version"] as? String == "0.6.1",let settings=saved?["settings"] as? [String:Any],let selected=settings["pca_variables"] as? String,!selected.contains("SampleID"),selected.contains("CellArea") else {throw HostError.failed("PCA example settings or release version were not saved correctly.")}
+        guard saved?["app_version"] as? String == "0.7",let settings=saved?["settings"] as? [String:Any],let selected=settings["pca_variables"] as? String,!selected.contains("SampleID"),selected.contains("CellArea") else {throw HostError.failed("PCA example settings or release version were not saved correctly.")}
         return ["PCA in the shared Help example selector", "PCA walkthrough visible", "PCA example adds 12 observations", "PCA selects measurements without numeric IDs", "three linked PCA views", "four PCA CSV exports", "PCA scores graph", "PCA settings and version saved"]
     }
     func workflowTest() async {
@@ -1329,12 +1350,17 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         _ = try await webView.evaluateJavaScript("document.getElementById('method').selectize.setValue('threepl');document.getElementById('fit_scope').selectize.setValue('all')")
         try await waitUntil("document.getElementById('method').value==='threepl' && !document.documentElement.classList.contains('shiny-busy')")
         window.setContentSize(NSSize(width:1024,height:700))
+        _ = try await webView.evaluateJavaScript("document.getElementById('fit_scope').selectize.setValue('selected')")
+        try await waitUntil("document.getElementById('group1').selectize.$control[0].offsetWidth>0 && !document.documentElement.classList.contains('shiny-busy')")
+        _ = try await webView.evaluateJavaScript("document.getElementById('fit_scope').selectize.setValue('all')")
+        try await waitUntil("document.getElementById('group1').selectize.$control[0].offsetWidth===0 && !document.documentElement.classList.contains('shiny-busy')")
         _ = try await webView.evaluateJavaScript("document.getElementById('fit_constraints_open').click()")
         try await waitUntil("document.getElementById('constraint_bottom_fixed')!==null && document.getElementById('constraint_target_choice').selectize.options['__defaults__']!==undefined")
         _ = try await webView.evaluateJavaScript("for(const [k,v] of Object.entries({bottom:0,top:100})){let f=document.getElementById('constraint_'+k+'_fixed');f.value=v;f.dispatchEvent(new Event('change',{bubbles:true}));}")
         try await Task.sleep(nanoseconds:400_000_000)
         _ = try await webView.evaluateJavaScript("var c=document.getElementById('constraint_target_choice').selectize; c.setValue(Object.keys(c.options).find(k=>k!=='__defaults__'))")
-        try await waitUntil("document.querySelector('[id$=_override]')!==null")
+        try await waitUntil("document.querySelector('[id$=_override]')!==null && document.getElementById('constraint_bottom_fixed').disabled===true")
+        try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("override-1024.png"))
         _ = try await webView.evaluateJavaScript("document.getElementById('constraint_bottom_override').click();var f=document.getElementById('constraint_bottom_fixed');f.value='5';f.dispatchEvent(new Event('change',{bubbles:true}));")
         try await Task.sleep(nanoseconds:400_000_000)
         _ = try await webView.evaluateJavaScript("document.getElementById('constraint_target_choice').selectize.setValue('__defaults__')")
@@ -1351,13 +1377,53 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         try await waitUntil("document.querySelector('#shiny-modal')===null && document.getElementById('fit_constraints').value.includes('EC50')")
         _ = try await webView.evaluateJavaScript("document.getElementById('fit_mode').selectize.setValue('global')")
         try await waitUntil("document.querySelector('#analysis_notes')?.textContent.includes('Global fit:')===true && !document.documentElement.classList.contains('shiny-busy')")
+        try await waitUntil("document.getElementById('fit_scope').selectize.isLocked && document.querySelector('.analysis-jumps').offsetWidth>0")
+        try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("analysis-1024.png"))
+        _ = try await webView.evaluateJavaScript("document.querySelector('[data-analysis-jump=results]').click()")
+        try await waitUntil("document.activeElement.id==='analysis-results' && document.querySelector('#analysis_metrics table').getBoundingClientRect().top<innerHeight")
+        try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("curves-1024.png"))
+        _ = try await webView.evaluateJavaScript("document.querySelector('[data-analysis-jump=setup]').click()")
+        try await waitUntil("document.querySelector('.content').scrollTop<1")
+        _ = try await webView.evaluateJavaScript("document.getElementById('analysis_tools').click()")
+        try await waitUntil("document.getElementById('tool_kind')?.value==='hill' && !document.documentElement.classList.contains('shiny-busy')")
+        _ = try await webView.evaluateJavaScript("for(const [id,v] of Object.entries({tool_kind:'inverse',tool_y:'50'})){const e=document.getElementById(id);e.value=v;for(const k of ['input','change'])e.dispatchEvent(new Event(k,{bubbles:true}));}")
+        try await waitUntil("document.getElementById('tool_y').offsetHeight>0 && !document.documentElement.classList.contains('shiny-busy')")
+        try await Task.sleep(nanoseconds:500_000_000)
+        try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("tools-1024.png"))
+        _ = try await webView.evaluateJavaScript("document.getElementById('run_tool').click()")
+        try await waitUntil("document.querySelector('#tool_result table')?.textContent.includes('Interpolated')===true && !document.documentElement.classList.contains('shiny-busy')")
+        _ = try await webView.evaluateJavaScript("document.getElementById('analysis_tools').scrollIntoView({block:'center'});document.getElementById('review_analysis').click()")
+        try await waitUntil("document.querySelector('#shiny-modal')?.textContent.includes('Methods draft')===true")
+        try await Task.sleep(nanoseconds:400_000_000)
+        try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("review-1024.png"))
+        _ = try await webView.evaluateJavaScript("document.querySelector('#shiny-modal .modal-footer [data-dismiss=modal]').click()")
+        try await waitUntil("document.querySelector('#shiny-modal')===null && document.getElementById('export_repro').getAttribute('href')?.includes('/download/')===true")
+        try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("results-1024.png"))
+        let zip = folder.appendingPathComponent("analysis.zip")
+        nextTestDestination = zip
+        _ = try await webView.evaluateJavaScript("document.getElementById('export_repro').click()")
+        try await waitForFile(zip)
+        guard try Data(contentsOf:zip).starts(with:[80,75,3,4]) else {throw HostError.failed("Invalid analysis ZIP.")}
         command("figure")
         try await waitUntil("document.querySelector('#nav_figure.active')!==null && window.RDataCraftGraph?.ready()===true")
         command("assistant")
         try await waitUntil("document.body.classList.contains('assistant-open') && document.getElementById('assistant_connection_summary')===null")
         try await waitUntil("(()=>{const a=document.getElementById('assistant_panel').getBoundingClientRect(),b=document.getElementById('assistant_send').getBoundingClientRect();return a.right<=innerWidth+1 && b.bottom<=innerHeight && b.left>=a.left})()")
+        try await waitUntil("(()=>{const bar=document.querySelector('.commandbar'),pane=document.getElementById('assistant_panel'),editor=document.querySelector('.assistant-composer-fields'),summary=editor.querySelector('summary');return bar.scrollWidth<=bar.clientWidth+1 && bar.getBoundingClientRect().bottom<=pane.getBoundingClientRect().top+1 && summary.getBoundingClientRect().bottom<=editor.getBoundingClientRect().bottom+1 && document.querySelector('.app-shell').getBoundingClientRect().bottom<=innerHeight+1})()")
+        try await waitUntil("(()=>{const a=document.getElementById('figure').getBoundingClientRect(),b=document.getElementById('figure_viewport').getBoundingClientRect();return a.width>100 && a.left>=b.left-1 && a.right<=b.right+1 && a.bottom<innerHeight+1 && document.getElementById('figure_zoom').value==='fit'})()")
         try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("assistant-1024.png"))
-        return ["three parameter method", "all-series fitting", "small-screen constraint dialog", "defaults persist across group switch", "specific-group override", "visible Apply button", "cancel unchanged constraints", "global fitting selection and joint result", "global curves rendered together", "no duplicate account status", "visible small-screen AI Send"]
+        window.setContentSize(NSSize(width:1180,height:760))
+        try await waitUntil("innerWidth>=1160 && document.querySelector('.canvas-card').getBoundingClientRect().width>360")
+        try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("assistant-1180.png"))
+        command("assistant")
+        try await waitUntil("!document.body.classList.contains('assistant-open') && document.getElementById('figure_zoom').value==='200'")
+        window.setContentSize(NSSize(width:1380,height:860))
+        command("analysis")
+        try await waitUntil("document.querySelector('.analysis-jumps').offsetWidth>0 && document.querySelector('#analysis_metrics table')?.getBoundingClientRect().height>0")
+        _ = try await webView.evaluateJavaScript("document.getElementById('dismiss_tool').click()")
+        try await waitUntil("!document.querySelector('#tool_result table') && !document.documentElement.classList.contains('shiny-busy')")
+        try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("analysis-wide.png"))
+        return ["three parameter method", "all-series fitting", "small-screen constraint dialog", "defaults persist across group switch", "specific-group override", "visible Apply button", "cancel unchanged constraints", "global fitting selection and joint result", "analysis tools on small screens", "background inverse prediction", "local analysis review and Methods draft", "reproducible analysis ZIP download", "global curves rendered together", "no duplicate account status", "visible small-screen AI Send","3PL individual series selection","inherited constraint protection","global series scope","results shortcut","setup shortcut","toolbar and composer fit","intermediate screen plot width", "fit to workspace when AI opens", "restore zoom on close"]
     }
     func assistantLayoutTest(_ folder:URL) async throws -> [String] {
         send(["type":"open","path":backend.appendingPathComponent("examples/RDataCraft examples.rdatacraft").path])
@@ -1415,7 +1481,18 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
                 stopEngine(); Darwin.exit(0)
             }
             guard NSApp.mainMenu?.items.contains(where: { $0.submenu?.title == "File" }) == true else { throw HostError.failed("The native File menu is missing.") }
-            try await waitUntil("document.body.dataset.runtime === 'desktop' && document.querySelector('#data_grid table') !== null")
+            try await waitUntil("document.body.dataset.runtime === 'desktop' && !document.documentElement.classList.contains('shiny-busy')")
+            guard !hasDocument else {throw HostError.failed("Cold startup unexpectedly opened a study.")}
+            // Use an isolated, single-view column sheet. The welcome screen has no grid.
+            let examplesURL = backend.appendingPathComponent("examples/RDataCraft examples.rdatacraft")
+            guard var sample = try JSONSerialization.jsonObject(with:Data(contentsOf:examplesURL)) as? [String:Any] else {throw HostError.failed("Example workbook unavailable.")}
+            for key in ["worksheets","active","figure_layout"] { sample.removeValue(forKey:key) }
+            sample["schema_version"] = 1
+            sample["study_name"] = "RDataCraft"
+            let inputURL = folder.appendingPathComponent("Example.rdcraft")
+            try JSONSerialization.data(withJSONObject:sample).write(to:inputURL)
+            send(["type":"open","path":inputURL.path])
+            try await waitUntil("document.getElementById('study_name').value==='RDataCraft' && document.querySelector('#data_grid tbody td')?.textContent==='8.4' && !document.documentElement.classList.contains('shiny-busy')")
             try await waitUntil("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() === '#247763'")
             try await waitUntil("Math.abs(parseFloat(getComputedStyle(document.body).fontSize)-14.52)<0.01 && Math.abs(parseFloat(getComputedStyle(document.querySelector('.toolbar-button')).fontSize)-13.552)<0.01 && Math.abs(parseFloat(getComputedStyle(document.querySelector('.control-label')).fontSize)-12.584)<0.01")
             _ = try await webView.evaluateJavaScript("document.querySelector('[data-command=create]').click()")

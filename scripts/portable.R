@@ -1,7 +1,7 @@
 # One local browser workspace, no public listening socket or shared-network server.
 root<-normalizePath(getwd(),winslash='/')
 .libPaths(c(file.path(Sys.getenv('RDATACRAFT_RUNTIME',file.path(root,'runtime')),'library'),.libPaths()))
-required<-c('shiny','bslib','ggplot2','DT','readxl','jsonlite','svglite','survival','xml2','processx')
+required<-c('shiny','bslib','ggplot2','DT','readxl','jsonlite','svglite','survival','xml2','nlme','processx','ps','digest')
 missing<-required[!vapply(required,requireNamespace,logical(1),quietly=TRUE)]
 if(length(missing)) stop('Missing local dependencies: ',paste(missing,collapse=', '),'. Run scripts/install.R with this R installation before launching.')
 Sys.setenv(RDATACRAFT_PORTABLE='1')

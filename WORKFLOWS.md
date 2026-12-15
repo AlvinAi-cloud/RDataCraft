@@ -6,8 +6,8 @@ GPL-3.0. Third-party notices remain in `licenses/`.
 
 ## Study workflow
 
-1. Create or open a study. New Study opens an independent window on Mac and a
-   separate browser session on Windows. Each study has its own data and save state.
+1. Create or open a study. New study opens an independent desktop window
+   on Mac, Windows and Ubuntu. Each study has its own data and save state.
 2. Add a named worksheet with a table structure matching the experimental design.
    Paste directly into a selected cell; click study, table or column names to edit.
 3. Choose an analysis compatible with the table. Review experimental units,
@@ -83,18 +83,18 @@ Synthetic test fixtures and examples are supplied; private workbooks are exclude
 portable builder audits matching Windows R/packages; `scripts/package_installers.py`
 creates disk images or per-user Windows setup. Cross-building and inspecting
 installer payloads do not establish execution on another platform. Consult each
-release's validation report. Current installers are development builds; complete
-`licenses/REDISTRIBUTION.md` before public binary distribution.
+release’s validation report and checksums. See [RELEASE.md](RELEASE.md) for
+current packaging checks and `licenses/REDISTRIBUTION.md` for earlier source reviews.
 
 `scripts/prepare_github.py` prepares source for a GitHub repository without uploading
 or publishing anything. Large installers belong in release assets. The source
 upload excludes runtimes, generated builds, caches and private studies.
 
-## XY fitted curves in v0.32
+## XY fitted curves
 
-Choose a regression model in Analysis. Set **Fit series → All Y series — separate fit per group**,
-or click **Fit every Y series independently** under **Figure settings → XY lines & fitted curves**.
-Each series gets its own parameters; this is not a pooled or shared-parameter fit.
+Choose a regression model in Analysis. Choose **Independent fits**, then select
+**Fit series → All Y series** or click **Fit every Y series** under
+**Figure settings → XY lines & fitted curves**. Each series gets its own parameters.
 Scatter, mean/error and shaded-band views can display the fitted curves.
 Use **No connecting lines** to hide observation/mean connections while retaining the fitted curves.
 The curve and fitted-mean confidence-band checkboxes are independent of SD/SEM observation intervals.
@@ -163,7 +163,7 @@ Save preserves an existing filename. Save As suggests `.rdcraft`. Desktop packag
 include document icons and associations for both formats; Windows respects any
 protected default-app choice already selected by the user.
 
-## XY comparisons at each X in v0.41
+## XY comparisons at each X
 
 Open Graph → Figure settings → X-value comparisons and enable the calculation.
 Choose two different Y series. Independent, two-sided Welch t tests use raw
@@ -178,10 +178,9 @@ labeled by default; turn that option off to include nonsignificant labels.
 Fitted-curve display and these comparisons are independent. Comparisons & model
 details and Time-point CSV retain raw/adjusted P values, counts, mean differences
 and individual 95% confidence intervals. The tests do not compare fitted curves
-or estimate treatment-by-time interactions. Use a suitable Advanced R analysis
-for matched observations, repeated measurements or longitudinal models.
+or estimate treatment-by-time interactions. Choose Matched for a paired test on a common row and replicate number. For longitudinal measurements use Analysis → More analyses → Longitudinal mixed-effects model. Verify subject identities first.
 
-Comparison-enabled studies use schema 13 and require v0.41 or later. The nine
+Independent comparisons require schema 13 or later. Matched comparisons use schema 16 and require v0.7 or later. The nine
 palette presets use the same colors in Figure settings and direct formatting.
 Comparison-P controls are hidden when no finite comparison P values exist.
 
@@ -190,7 +189,7 @@ Comparison-P controls are hidden when no finite comparison P values exist.
 The assistant keeps the conversation visible above the composer and reviewed
 operations below it. Each area scrolls independently. Send (or Cmd/Ctrl+Enter)
 submits the current message and sharing choice together. Values stay local unless
-**Include active table values and calculated results** is checked. Opening another
+**Include table values and results** is checked. Opening another
 study cancels pending replies, clears session history and turns value sharing off.
 
 For custom methods, ask for an R draft, then choose **Open in Advanced R**.
@@ -216,7 +215,8 @@ inference is required to use templates, script checks or R execution.
 
 AI account/model settings live in **AI → Accounts and Models…**. A disconnected
 assistant explains that path. Opening AI Assistant keeps Figure settings visible,
-tiled to its left; the Figure settings button independently controls that panel.
+tiled to its left in wide windows. In smaller windows, use **Settings ↓** to
+reach the controls below the graph. Each panel has its own toolbar button.
 
 **Check for Updates…** queries the latest stable public GitHub release only on
 request, compares it with the installed version and offers the matching installer.
@@ -236,9 +236,9 @@ The AI can propose these settings, for example “Fix Bottom at 0 and Top at 100
 
 In **Analysis → Parameter constraints…**, select **Defaults (all groups)** or a named data group. Defaults apply unless a group enables **Override** for a parameter. An enabled override with blank fields estimates that parameter freely, even if the default fixes it. Edits are retained while switching groups; Apply commits all edits and Cancel discards them. All fitted curves remain on the same graph.
 
-**Fitting design → Shared / global fit** is a separate choice. Select All Y series, then select parameters to share in the constraint dialog. The engine performs one joint least-squares fit with shared coefficients counted once and other coefficients estimated separately for each curve. Bounds for a shared coefficient are intersected across groups. Conflicting fixed values or disjoint bounds reject the fit. Joint uncertainty uses the full joint covariance and residual degrees of freedom; it is conditional on any fixed coefficients. Global fitting does not automatically test group differences or account for repeated measures.
+**Fitting design → Shared / global fit** is a separate choice. This design uses all Y series. Select parameters to share in the constraint dialog. The engine performs one joint least-squares fit with shared coefficients counted once and other coefficients estimated separately for each curve. Bounds for a shared coefficient are intersected across groups. Conflicting fixed values or disjoint bounds reject the fit. Joint uncertainty uses the full joint covariance and residual degrees of freedom; it is conditional on any fixed coefficients. Global fitting does not automatically test group differences or account for repeated measures.
 
-**Three-parameter dose-response (Hill=1)** fixes the Hill coefficient at +1 for an increasing response. The equation is `Y = Bottom + (Top-Bottom)*X/(EC50+X)`. The four-parameter model with the Hill coefficient fixed at +1 gives the same curve. Bottom, Top and EC50 may be estimated, fixed, bounded or shared. X must be positive and EC50 is on the entered X scale. For a decreasing dose-response curve, use four-parameter fitting with a negative Hill coefficient.
+**Three-parameter dose-response (Hill=1)** fixes the Hill coefficient at +1 for an increasing response. The equation is `Y = Bottom + (Top-Bottom)*X/(EC50+X)`. The four-parameter model with the Hill coefficient fixed at +1 gives the same curve. Bottom, Top and EC50 may be estimated, fixed, bounded or shared. Enter nonnegative X values with at least one positive dose. EC50 uses the entered concentration units. Zero-dose controls enter the fit at the limiting plateau. On a logarithmic X axis, those controls are omitted from the display and retained in the fit. For a decreasing dose-response curve, use four-parameter fitting with a negative Hill coefficient.
 
 Nonlinear dose response, power, exponential, one-phase kinetics, Michaelis–Menten and Gaussian fits use 95% profile-likelihood intervals for fitted coefficients. RDataCraft refits the other free coefficients with the original weights and bounds. A limit is unavailable if the profile cannot resolve a crossing. Shared nonlinear fits use a joint profile up to 12 free parameters and Wald intervals above that size. Ordinary linear, polynomial and logarithmic regression use t intervals.
 

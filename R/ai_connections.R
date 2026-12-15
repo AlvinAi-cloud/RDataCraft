@@ -38,6 +38,11 @@ pc_ai_response_text <- function(value) {
 }
 pc_connected_ai <- function(deliver,connection_event=function(...) NULL,helper=pc_ai_helper(),profile=pc_ai_profile(),timeout=180) {
   worker<-NULL;callbacks<-list();outbox<-list();counter<-0L;generation<-0L;request_id<-NULL;request_callback<-NULL;connected<-NULL;model<-'';account_id<-NULL;connection_info<-NULL;restoring<-FALSE;queued<-list();discovery_seq<-0L
+  # A session-local revision lets the assistant isolate history without retaining
+  # credentials, private account labels or endpoint strings in conversations.
+  revision<-0L; changes<-0L
+  identity_fields<-function() list(connected,account_id,model,connection_info$endpoint)
+  changing<-function() restoring || changes>0L
   if(!is.numeric(timeout) || length(timeout)!=1L || !is.finite(timeout) || timeout<=0) stop('Invalid assistant timeout.')
   status_text<-function() {
     if(is.null(connected)) 'No provider connected · set up through AI → Accounts and Models… Local tools work offline.' else paste('Connected ·',connected,'·',if(nzchar(model)) model else 'choose a model')
@@ -57,6 +62,7 @@ pc_connected_ai <- function(deliver,connection_event=function(...) NULL,helper=p
   }
   service_failed<-function(message) {
     p<-worker;worker<<-NULL;connected<<-NULL;outbox<<-list();restoring<<-FALSE;queued<<-list();generation<<-generation+1L
+    account_id<<-NULL;connection_info<<-NULL;model<<-'';changes<<-0L;revision<<-revision+1L
     pending<-callbacks;callbacks<<-list()
     if(!is.null(p)&&p$is_alive()) {try(p$close_input(),silent=TRUE);later::later(function(){if(p$is_alive())try(p$kill_tree(),silent=TRUE)},35)}
     for(cb in pending) try(cb(list(ok=FALSE,error=message)),silent=TRUE)
@@ -74,7 +80,7 @@ pc_connected_ai <- function(deliver,connection_event=function(...) NULL,helper=p
   }
 
   send<-function(action,body=list(),callback=function(...) NULL) {
-    if(is.null(worker) || !worker$is_alive()) stop('The bundled AI connection service is unavailable. Rebuild or reinstall RDataCraft v0.6.1.')
+    if(is.null(worker) || !worker$is_alive()) stop('The bundled AI connection service is unavailable. Rebuild or reinstall RDataCraft v0.7.')
     counter<<-counter+1L;id<-paste0('c',counter)
     value<-c(list(id=id,action=action),body)
     frame<-charToRaw(enc2utf8(paste0(jsonlite::toJSON(value,auto_unbox=TRUE,null='null',digits=NA),'\n')))
@@ -84,22 +90,29 @@ pc_connected_ai <- function(deliver,connection_event=function(...) NULL,helper=p
     flush_input()
     invisible(id)
   }
-  publish<-function(message) {
+  publish<-function(message,action=NULL) {
     if(isTRUE(message$ok)) {
+      previous<-identity_fields()
       value<-message$value
+      if(identical(action,'disconnect') || (identical(action,'forget') && !identical(connected,'ChatGPT account'))) {
+        connected<<-NULL;account_id<<-NULL;connection_info<<-NULL
+      }
       if(!is.null(value$chatgpt) && is.null(value$chatgpt$activeId) && !is.null(connection_info)) value$connection<-connection_info
       if(!is.null(value$connection)) {connected<<-value$connection$provider;model<<-value$connection$model;account_id<<-NULL;connection_info<<-value$connection}
       if(!is.null(value$chatgpt)) {
         account_id<<-value$chatgpt$activeId
         if(!is.null(account_id)) {connected<<-'ChatGPT account';connection_info<<-NULL} else if(identical(connected,'ChatGPT account')) connected<<-NULL
       }
-      if(is.character(value$model)) model<<-value$model
+      if(is.character(value[["model"]])) model<<-value[["model"]]
+      # A new API key or a reauthorization can look identical in public metadata.
+      if(!identical(previous,identity_fields()) || identical(action,'connect') || identical(action,'sign_in'))
+        revision<<-revision+1L
       connection_event(c(value,list(status=status_text())))
     } else connection_event(list(error=message$error,status=status_text()))
   }
   ensure<-function() {
     if(!is.null(worker) && worker$is_alive()) return(invisible(NULL))
-    if(is.null(helper)) stop('This copy does not include the AI connection service. Rebuild or reinstall RDataCraft v0.6.1.')
+    if(is.null(helper)) stop('This copy does not include the AI connection service. Rebuild or reinstall RDataCraft v0.7.')
     dir.create(profile,recursive=TRUE,showWarnings=FALSE,mode='0700');Sys.chmod(profile,'0700')
     worker<<-processx::process$new(helper,c('--profile',normalizePath(profile,winslash='/',mustWork=TRUE)),stdin='|',stdout='|',stderr='|',cleanup_tree=TRUE)
     generation<<-generation+1L;later::later(local({token<-generation;function() poll(token)}),.1)
@@ -109,24 +122,29 @@ pc_connected_ai <- function(deliver,connection_event=function(...) NULL,helper=p
   command<-function(action,body=list()) {
     if(action=='discard_models') {discovery_seq<<-discovery_seq+1L;return(invisible(NULL))}
     ensure()
-    if(action %in% c('connect','sign_in','activate','sign_out','disconnect','forget')) {
-      if(!is.null(request_id)) stop('Stop the current AI request before changing accounts.')
-    }
-    if(action=='disconnect') {connected<<-NULL;account_id<<-NULL;connection_info<<-NULL}
-    if(action=='forget' && !identical(connected,'ChatGPT account')) {connected<<-NULL;account_id<<-NULL;connection_info<<-NULL}
-    if(action=='set_model') model<<-body$model
     callback<-publish
+    changing_connection<-action %in% c('connect','sign_in','activate','sign_out','disconnect','forget','set_model')
+    if(changing_connection) {
+      if(action=='set_model' && !changing() && identical(body$model,model)) return(invisible(NULL))
+      if(!is.null(request_id)) stop('Stop the current AI request before changing accounts or models.')
+      callback<-function(message) {
+        changes<<-max(0L,changes-1L)
+        publish(message,action)
+      }
+    }
     if(action %in% c('models','account_models')) {discovery_seq<<-discovery_seq+1L;callback<-local({token<-discovery_seq;function(message) if(token==discovery_seq) publish(message)})}
     if(restoring) queued<<-c(queued,list(list(action=action,body=body,callback=callback))) else send(action,body,callback)
+    if(changing_connection) changes<<-changes+1L
+    invisible(NULL)
   }
   start<-function(body) {
     tryCatch({
       ensure()
-      if(restoring) stop('Reconnecting your saved AI account. Please wait briefly and send again.')
+      if(changing()) stop('The AI connection is changing. Wait for it to finish and send again.')
       if(is.null(connected) || !nzchar(model)) stop('Open AI → Accounts and Models…, connect a provider and choose a model before sending.')
       if(!is.null(request_id)) stop('Another assistant request is running.')
       current<-body$id;request_id<<-current
-      payload<-jsonlite::toJSON(list(user_request=body$prompt,context=body$context,recent_conversation=body$history),auto_unbox=TRUE,null='null')
+      payload<-pc_ai_payload(body)
       if(nchar(payload,type='bytes')>350000) stop('The assistant context is too large.')
       instruction<-paste(body$instructions,'Return only one JSON object with answer and operations matching this schema. Do not use Markdown fences.',jsonlite::toJSON(body$schema,auto_unbox=TRUE,null='null'))
       request_callback<<-send('request',list(model=model,system=instruction,prompt=payload),function(message) {
@@ -156,7 +174,8 @@ pc_connected_ai <- function(deliver,connection_event=function(...) NULL,helper=p
     if(!is.null(worker) && worker$is_alive()) {try(worker$close_input(),silent=TRUE);p<-worker;later::later(function() {if(p$is_alive()) try(p$kill_tree(),silent=TRUE)},35)}
     callbacks<<-list();outbox<<-list();worker<<-NULL
   }
-  list(start=start,cancel=cancel,close=close,status=status_text,command=command,account=function() account_id)
+  list(start=start,cancel=cancel,close=close,status=status_text,command=command,account=function() account_id,
+       revision=function() revision,changing=changing)
 }
 
 pc_ai_connections_ui <- function() shiny::modalDialog(title='Accounts and Models',size='l',easyClose=TRUE,

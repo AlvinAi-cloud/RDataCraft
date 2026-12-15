@@ -22,6 +22,11 @@ source("R/updates.R",local=TRUE)
 source("R/power.R",local=TRUE)
 source("R/power_pilot.R",local=TRUE)
 source("R/analysis_display.R",local=TRUE)
+source("R/background.R",local=TRUE)
+source("R/recovery.R",local=TRUE)
+source("R/reproduction.R",local=TRUE)
+source("R/export_bundle.R",local=TRUE)
+source("R/analysis_tools_server.R",local=TRUE)
 options(shiny.maxRequestSize = 32 * 1024^2)
 
 nav_button <- function(id, number, label) actionButton(id,
@@ -41,6 +46,7 @@ ui <- fluidPage(
   pc_chrome(),
   pc_assistant_ui(),
   div(class="welcome-screen", h1("Welcome to RDataCraft"),p("Start a study, open a project, or explore an example. No file is open."),
+    uiOutput("recovery_options"),
     div(class="welcome-actions",
       tags$button(type="button",class="btn btn-primary",`data-command`="new","Create a study…"),
       tags$button(type="button",class="btn btn-outline-secondary",`data-command`="open","Open project…"),
@@ -60,7 +66,7 @@ ui <- fluidPage(
           actionButton("new_view", "+ Linked view…", class = "btn-outline-secondary")),
       tags$label(`for` = "navigator_search", class = "navigator-label", "Find a table or view"),
       tags$input(id = "navigator_search", type = "search", class = "form-control", maxlength = 100,
-                 placeholder = "Search this study", `aria-label` = "Search project sheets"),
+                 placeholder = "Search study", `aria-label` = "Search project sheets"),
       uiOutput("project_navigator"),
       tags$details(class = "sheet-options", tags$summary("Table & view options"),
         selectInput("worksheet", "Active data table", choices = c("D1 · Observation table" = "D1")),
@@ -81,14 +87,16 @@ ui <- fluidPage(
     div(class = "main-shell",
       tags$header(class = "topbar", div(span(class = "status-dot"), "Scientific workspace", span("/", class = "slash"),
         strong(textOutput("page_title", inline = TRUE))),
+        tags$nav(class="analysis-jumps",hidden=NA,`aria-label`="Analysis sections",
+          lapply(c("Setup","Results","Summary","Details"),function(label)
+            tags$button(type="button",`data-analysis-jump`=tolower(label),label))),
         div(class = "top-actions", downloadButton("save_project", "Save project", class = "btn-outline-secondary"))),
       div(class = "content",
         tabsetPanel(id = "workspace", type = "hidden", selected = "data",
           tabPanel("Advanced R", value="advanced",pc_r_ui()),
           tabPanel("Figure", value = "figure",
             div(class = "page-heading", div(div(class = "eyebrow", "FROM OBSERVATION TO UNDERSTANDING"),
-                h1(textOutput("figure_heading", inline = TRUE)), p("Linked to the active worksheet. Styling and analysis annotations update with your data.")),
-                span("LOCAL PREVIEW", class = "preview-badge")),
+                h1(textOutput("figure_heading", inline = TRUE)))),
             div(class = "studio-layout",
               div(class = "figure-column",
                 uiOutput("analysis_banner"),
@@ -110,6 +118,7 @@ ui <- fluidPage(
                       selectInput("graph", NULL, c("Individual points" = "points", "Bars + observations" = "bar", "Box plot" = "box", "Violin plot" = "violin", "Paired observations" = "paired"), width = "240px")),
                   div(class = "figure-view-tools",
                     span(id = "figure_dimensions", "3.00 × 3.00 in · 200%"),
+                    tags$button(id="show_docked_settings",type="button",class="text-button","Settings ↓"),
                     tags$label(`for` = "figure_zoom", "View ", tags$select(id = "figure_zoom", class = "form-control",
                       tags$option(value = "actual", "100% — actual size"), tags$option(value = "200", selected = TRUE, "200%"), tags$option(value = "fit", "Fit to window")))),
                   div(class = "plot-wrap", id = "figure_viewport", div(id = "figure_stage", imageOutput("figure", width = "288px", height = "288px"))),
@@ -120,7 +129,7 @@ ui <- fluidPage(
                     div(class = "export-actions", downloadButton("export_svg", "SVG", class = "btn-outline-secondary"),
                         downloadButton("export_pdf", "PDF", class = "btn-outline-secondary"),
                         downloadButton("export_png", "Export PNG", class = "btn-primary")))),
-              tags$aside(id="figure_settings",class = "inspector", div(class = "inspector-title", h3("Figure settings"), span("01")),
+              tags$aside(id="figure_settings",class = "inspector",tabindex="-1", div(class = "inspector-title", h3("Figure settings"), span("01")),
                 field_section("Labels", textInput("title", "Figure title", "Treatment response"),
                               textInput("x_label", "X axis", "Condition"), textInput("y_label", "Y axis", "Response (a.u.)")),
                 field_section("Appearance", selectInput("palette", "Color palette", pc_palette_choices()),
@@ -139,7 +148,7 @@ ui <- fluidPage(
                     checkboxInput("xy_show_fit", "Show fitted curves", TRUE),
                     checkboxInput("xy_fit_band", "Show fitted mean 95% CI (when available)", TRUE),
                     textOutput("xy_fit_scope_note"),
-                    actionButton("xy_fit_all", "Fit every Y series independently", class="btn-outline-secondary"),
+                    actionButton("xy_fit_all", "Fit every Y series", class="btn-outline-secondary"),
                     tags$button(type="button", class="btn btn-outline-secondary", `data-command`="analysis", "Choose model / series…"),
                     p(class="muted", "Mean error bars and fitted confidence bands describe different quantities. Fitting uses the replicate and weighting choices in Analysis."))),
                 conditionalPanel("input.layout === 'xy' && input.graph !== 'residual'",
@@ -148,10 +157,11 @@ ui <- fluidPage(
                     conditionalPanel("input.xy_compare",
                       selectInput("xy_compare_group1","First Y series",c("Automatic: first series"="")),
                       selectInput("xy_compare_group2","Second Y series",c("Automatic: second series"="")),
-                      p(class="muted","Independent, two-sided Welch t tests on observed replicates at matching X values. Each group needs at least two replicates per X. These tests do not compare fitted curves or estimate a treatment-by-time interaction."),
+                      selectInput("xy_compare_test","Comparison design",c("Independent • Welch t test"="welch","Matched • paired t test"="paired")),
+                      p(class="muted","Two-sided tests use observed values at each X. Paired tests match by row and replicate number. Use only when the same unit appears in both series. Incomplete pairs are omitted."),
                       selectInput("xy_compare_correction","Correction across X values",c("Holm (family-wise error)"="holm","Bonferroni (family-wise error)"="bonferroni","None (unadjusted P values)"="none")),
                       checkboxInput("xy_compare_significant_only","Only label significant X values (P ≤ 0.05)",TRUE),
-                      p(class="muted","Choose numeric P values or stars under Appearance → P-value labels. Paired/matched and longitudinal models require a suitable Advanced R analysis."),
+                      p(class="muted","Choose numeric P values or stars under Appearance → P-value labels. For repeated time measurements use Analysis → Analysis tools."),
                       uiOutput("xy_comparison_status"),downloadButton("export_xy_point_csv","Time-point CSV",class="btn-outline-secondary")))),
                 field_section("Axes & export", conditionalPanel("['column','xy','grouped'].indexOf(input.layout) !== -1", checkboxInput("log_y", "Logarithmic Y axis", FALSE)),
                               conditionalPanel("input.layout === 'xy'", checkboxInput("log_x", "Logarithmic X axis", FALSE)),
@@ -198,20 +208,17 @@ ui <- fluidPage(
                 actionButton("apply_paste", "Replace table with pasted data", class = "btn-primary",onclick="Shiny.setInputValue('paste_data', document.getElementById('paste_data').value, {priority:'event'});"),
                 uiOutput("replace_status"))),
           tabPanel("Analysis", value = "analysis",
-            div(class = "page-heading", div(div(class = "eyebrow", "UNDERSTAND THE DIFFERENCE"), h1(textOutput("analysis_heading", inline = TRUE)),
-              p("Choose an analysis deliberately. Review its assumptions alongside the result."))),
+            div(id="analysis-setup",class="page-heading",h1(textOutput("analysis_heading", inline = TRUE))),
             div(class = "card-surface analysis-controls", selectizeInput("method", "Analysis method", pc_analysis_choices("column"), selected = "welch", options = list(dropdownParent="body",
                   onDropdownOpen=I("function(dropdown) { var box=this.$control[0].getBoundingClientRect(), below=window.innerHeight-box.bottom-12, above=box.top-12, upward=below<240 && above>below, height=Math.max(100,Math.min(420,upward?above:below)); dropdown.addClass('analysis-method-menu'); dropdown.find('.selectize-dropdown-content').css('max-height',height+'px'); if(upward) dropdown.css('top',window.scrollY+box.top-dropdown.outerHeight()); }"))),
-                conditionalPanel("input.layout === 'xy'", p(class="muted", "XY statistics: choose Pearson or Spearman correlation to assess association, regression to model Y versus X, or area under the curve to summarize a series. Comparing treatments across X or time may require a repeated-measures or mixed-effects model; use Advanced R for that design.")),
-                conditionalPanel("['welch','student','paired','mann','signedrank','onesample','linear','pearson','spearman','fourpl','origin','quadratic','cubic','logarithmic','power','exponential','decay','association','michaelis','gaussian'].indexOf(input.method) !== -1 && (input.layout !== 'xy' || input.fit_scope !== 'all' || ['pearson','spearman'].indexOf(input.method) !== -1)", selectInput("group1", "First group / regression series", choices = c("Control", "Treatment A", "Treatment B"))),
+                conditionalPanel("['welch','student','paired','mann','signedrank','onesample','linear','pearson','spearman','fourpl','threepl','origin','quadratic','cubic','logarithmic','power','exponential','decay','association','michaelis','gaussian'].indexOf(input.method) !== -1 && (input.layout !== 'xy' || input.fit_scope !== 'all' || ['pearson','spearman'].indexOf(input.method) !== -1)", selectInput("group1", "First group or Y series", choices = c("Control", "Treatment A", "Treatment B"))),
                 conditionalPanel("input.layout === 'xy' && ['linear','fourpl','threepl','origin','quadratic','cubic','logarithmic','power','exponential','decay','association','michaelis','gaussian'].indexOf(input.method) !== -1",
                   selectInput("fit_scope","Fit series",c("Selected Y series only"="selected","All Y series"="all")),
                   selectInput("fit_mode","Fitting design",c("Independent fits"="independent","Shared / global fit"="global")),
                   selectInput("fit_replicates","Fit replicates",c("Fit individual observations"="individual","Fit mean Y at each X"="mean")),
-                  actionButton("fit_constraints_open","Parameter constraints…"),
                   div(style="display:none",textInput("fit_constraints",NULL,"{}")),
                   selectInput("fit_weight","Regression weighting",c("Equal weights"="none","1 / Y² (nonzero Y)"="inv_y2","Replicate SD (requires repeated X)"="replicate_sd")),
-                  p(class="muted","Models fit the original Y scale. Choose independent fits or share selected parameters in a joint global fit; all series remain on the same graph. Curves are available with scatter, mean/error and shaded-band views; Residuals shows fit diagnostics.")),
+                  actionButton("fit_constraints_open","Parameter constraints…",class="btn-outline-secondary")),
                 conditionalPanel("['welch','student','paired','mann','signedrank'].indexOf(input.method) !== -1", selectInput("group2", "Second group", choices = c("Treatment A", "Control", "Treatment B"))),
                 conditionalPanel("input.method === 'onesample'", numericInput("null_mean", "Hypothesized population mean", 0)),
                 conditionalPanel("['multiple','kruskal','simpleeffects'].indexOf(input.method) !== -1", selectInput("correction", "Multiple-comparison correction", c("Holm (family-wise error)" = "holm", "Bonferroni (family-wise error)" = "bonferroni", "Benjamini–Hochberg (false discovery rate)" = "BH")))),
@@ -228,16 +235,17 @@ ui <- fluidPage(
                 checkboxInput("pca_labels","Label score points with sample names",FALSE)),
               actionButton("add_pca_views","Add three linked PCA graph views",class="btn-outline-secondary"),
               p(class="muted","Group labels only color points; they do not affect the fit. Scores and loadings use the two selected components. Scree shows all components."))),
+            pc_analysis_controls(),
             div(class = "card-surface assumptions", h3("Method & assumptions"), uiOutput("analysis_notes")),
-            div(class = "card-surface analysis-results", div(class="section-heading",h3("Analysis results"),downloadButton("export_analysis_table","Results CSV",class="btn-outline-secondary")), uiOutput("analysis_status"), uiOutput("analysis_metrics")),
-            div(class = "card-surface", div(class = "section-heading", h3("Summary & diagnostics"), div(downloadButton("export_report", "Analysis report", class = "btn-outline-secondary"), downloadButton("export_summary", "Summary CSV", class = "btn-outline-secondary"), downloadButton("export_results", "Analysis JSON", class = "btn-outline-secondary"))),
+            div(id="analysis-results",class = "card-surface analysis-results", div(class="section-heading",h3("Analysis results"),downloadButton("export_analysis_table","Results CSV",class="btn-outline-secondary")), uiOutput("analysis_status"), uiOutput("analysis_metrics")),
+            div(id="analysis-summary",class = "card-surface", div(class = "section-heading", h3("Summary & diagnostics"), div(downloadButton("export_report", "Analysis report", class = "btn-outline-secondary"), downloadButton("export_summary", "Summary CSV", class = "btn-outline-secondary"), downloadButton("export_results", "Analysis JSON", class = "btn-outline-secondary"))),
                 uiOutput("descriptive_table")),
             conditionalPanel("input.layout === 'multiple' && input.method === 'pca'",div(class="card-surface pca-results",h3("PCA results"),
               h4("Explained variance"),downloadButton("export_pca_scree","Variance CSV",class="btn-outline-secondary"),tableOutput("pca_scree"),
               h4("Observation scores"),downloadButton("export_pca_scores","Scores CSV",class="btn-outline-secondary"),DT::DTOutput("pca_scores"),
               h4("Variable loadings (eigenvector coefficients)"),downloadButton("export_pca_loadings","Loadings CSV",class="btn-outline-secondary"),DT::DTOutput("pca_loadings"),
               h4("Centering and scaling"),downloadButton("export_pca_preprocessing","Preprocessing CSV",class="btn-outline-secondary"),tableOutput("pca_preprocessing"))),
-            div(class = "card-surface analysis-details", h3("Comparisons & model details"),
+            div(id="analysis-details",class = "card-surface analysis-details", h3("Comparisons & model details"),
                 uiOutput("model_downloads"),uiOutput("model_details"),
                 conditionalPanel("output.has_fit_residuals",tags$details(tags$summary("Residual observations"),
                   p(class="muted","One row per fitted observation or fitted mean, according to the replicate setting. Residual = observed − fitted. Scroll to inspect observations; the CSV includes every fitted row."),DT::DTOutput("residual_details"))))),
@@ -277,7 +285,7 @@ ui <- fluidPage(
                 fileInput("open_project", "Project file", accept = c(".rdcraft", ".rdatacraft", ".json", ".plotcraft"), placeholder = "Choose a RDataCraft project"),
                 downloadButton("save_project_copy", "Save current project", class = "btn-primary")),
               div(class = "card-surface", h3("About this version"),
-                  p("RDataCraft v0.6.1 · Scientific plotting and statistics"),
+                  p("RDataCraft v0.7 · Scientific plotting and statistics"),
                   p("R-powered data analysis and publication-ready figures for Mac and Windows."),
                   p("Six table types including PCA, named worksheets, matched and independent group tests, factorial ANOVA, correlation, dose-response fitting, survival analysis, categorical tests, diagnostic graphs, and reproducible reports."),
                   p("Treat each row as an independent experimental unit unless using a paired test. Technical replicates must not be counted as independent biological replicates."),
@@ -532,7 +540,9 @@ server <- function(input, output, session) {
   output$xy_fit_scope_note <- renderText({
     label <- names(pc_methods("xy"))[match(input$method, pc_methods("xy"))]
     if (!input$method %in% c("linear", "fourpl", "threepl", unname(pc_regression_methods()))) return("Choose a regression model in Analysis to draw fitted curves.")
-    paste(label, "·", if (identical(input$fit_scope, "all")) "All Y series fitted independently" else paste("Selected series:", input$group1))
+    paste(label, "·", if (!identical(input$fit_scope,"all")) paste("Selected series:",input$group1)
+      else if(identical(input$fit_mode,"global")) "All Y series fitted jointly"
+      else "All Y series fitted independently")
   })
   observeEvent(input$xy_fit_all, {
     req(identical(input$layout, "xy"))
@@ -540,7 +550,7 @@ server <- function(input, output, session) {
     updateCheckboxInput(session, "xy_show_fit", value=TRUE)
     if (!input$method %in% c("linear", "fourpl", "threepl", unname(pc_regression_methods()))) {
       updateTabsetPanel(session,"workspace",selected="analysis");page("analysis");session$sendCustomMessage("rdatacraft-page","analysis")
-      showNotification("Choose a regression model; each Y series will be fitted independently.",type="message")
+      showNotification("Choose a regression model and fitting design for all Y series.",type="message")
     }
   })
   normalized <- reactive({
@@ -633,7 +643,7 @@ server <- function(input, output, session) {
   })
   output$view_catalog <- renderTable({d <- catalog()[, c("worksheet", "name", "method", "graph")]; names(d) <- c("Worksheet", "Linked view", "Analysis", "Graph"); d}, striped = TRUE)
   layout_token <- reactive(digest::digest(jsonlite::toJSON(list(layout_settings(),workbook(),grid_generation()),auto_unbox=TRUE,digits=15,na="null"),serialize=FALSE,algo="xxhash64"))
-  layout_grob <- reactive({s <- layout_settings();pc_compose_layout(pc_layout_plots(workbook(),s$selected),s)})
+  layout_grob <- reactive({s <- layout_settings();pc_compose_layout(pc_layout_plots(workbook(),s$selected,fits$sync),s)})
   apply_layout <- function(s) {
     layout_order(s$selected);layout_design(s[c("arrangement","positions","labels")])
     updateCheckboxGroupInput(session,"layout_views",selected=s$selected)
@@ -658,7 +668,7 @@ server <- function(input, output, session) {
   observeEvent(layout_history(),session$sendCustomMessage("rdatacraft-layout-history",list(undo=length(layout_history()$undo)>0,redo=length(layout_history()$redo)>0)))
   output$layout_figure <- renderImage({
     s <- layout_settings()
-    svg <- tryCatch(pc_layout_svg(pc_layout_plots(workbook(),s$selected),s,list(token=layout_token(),names=setNames(as.list(catalog()$name),catalog()$key))),error=function(e) validate(need(FALSE,conditionMessage(e))))
+    svg <- tryCatch(pc_layout_svg(pc_layout_plots(workbook(),s$selected,fits$sync),s,list(token=layout_token(),names=setNames(as.list(catalog()$name),catalog()$key))),error=function(e) validate(need(FALSE,conditionMessage(e))))
     file <- tempfile(fileext=".svg");writeLines(svg,file,useBytes=TRUE)
     list(src=file,contentType="image/svg+xml",alt="Editable linked graph layout",width="100%")
   },deleteFile=TRUE)
@@ -675,6 +685,7 @@ server <- function(input, output, session) {
     if (all(vapply(names(pc_defaults()), function(key) identical(scalar(input[[key]]), scalar(target[[key]])), logical(1)))) restoring_settings(NULL)
   })
   constraint_method<-reactiveVal(NULL);constraint_draft<-reactiveVal(list());constraint_target<-reactiveVal('__defaults__')
+  constraint_label <- function(k) switch(k,hill='Hill coefficient',bottom='Bottom',top='Top',k)
   constraint_field_value <- function(parameter, value) {
     if (is.null(value)) return('')
     as.character(if (parameter == 'hill') value / log(10) else value)
@@ -707,8 +718,14 @@ server <- function(input, output, session) {
     defaults<-r[setdiff(names(r),c('groups','shared'))];rules<-if(target=='__defaults__')defaults else r$groups[[target]]
     div(class='constraint-table-scroll',tags$table(class='table constraint-table',tags$thead(tags$tr(lapply(c('Parameter',if(target!='__defaults__')'Override defaults','Fixed value','Lower bound','Upper bound'),tags$th))),tags$tbody(lapply(keys,function(k) {
       z<-if(target!='__defaults__'&&!k%in%names(rules))defaults[[k]]else rules[[k]]
-      label <- if (k == 'hill') 'Hill coefficient' else k
-      tags$tr(tags$th(label),if(target!='__defaults__')tags$td(checkboxInput(paste0('constraint_',k,'_override'),paste('Override',label),k%in%names(rules))),lapply(c('fixed','lower','upper'),function(part)tags$td(textInput(paste0('constraint_',k,'_',part),paste(label,part),constraint_field_value(k,z[[part]])))))
+      label <- constraint_label(k)
+      tags$tr(tags$th(label),if(target!='__defaults__')tags$td(checkboxInput(paste0('constraint_',k,'_override'),paste('Override',label),k%in%names(rules))),lapply(c('fixed','lower','upper'),function(part) {
+        field <- textInput(paste0('constraint_',k,'_',part),paste(label,part),constraint_field_value(k,z[[part]]))
+        if(target!='__defaults__') {
+          field <- htmltools::tagQuery(field)$find('input')$addAttrs('data-inherited'=constraint_field_value(k,defaults[[k]][[part]]))$allTags()
+        }
+        tags$td(field)
+      }))
     }))))
   })
   observeEvent(input$fit_constraints_open,{
@@ -717,13 +734,13 @@ server <- function(input, output, session) {
     groups<-union(pc_normalize(raw(),'xy')$groups,names(r$groups))
     showModal(modalDialog(title='Parameter constraints',size='l',
       div(class='constraint-dialog',
-       p('Defaults apply to all groups. For a specific group, enable Override. Blank override fields mean free fitting. Apply saves all groups; Cancel discards edits.'),
+       p('Choose a group and check Override to change its defaults. Leave all three fields blank to fit a parameter freely. Apply saves every group.'),
        selectizeInput('constraint_target_choice','Edit constraints for',choices=c('Defaults (all groups)'='__defaults__',setNames(groups,groups)),selected='__defaults__',options=list(dropdownParent='body')),
        if(method=='fourpl')p('Enter the Hill coefficient on the same scale as Analysis results. EC50 uses the original X scale.'),
        if(method=='threepl')p('The Hill coefficient is fixed at +1 for an increasing response. Bottom, Top and EC50 remain adjustable. EC50 uses the original X scale.'),
        uiOutput('constraint_fields'),
-       checkboxGroupInput('constraint_shared','Parameters to share in Shared / global fitting',choices=setNames(keys,ifelse(keys=='hill','Hill coefficient',keys)),selected=unlist(r$shared),inline=TRUE),
-       p('Shared parameters are estimated jointly only when Fitting design is Shared / global fit. Their group bounds must overlap and their fixed values must agree. Fixed and active-bound parameters have no reported uncertainty.')),
+       checkboxGroupInput('constraint_shared','Parameters to share in Shared / global fitting',choices=setNames(keys,vapply(keys,constraint_label,character(1))),selected=unlist(r$shared),inline=TRUE),
+       p('Shared bounds must overlap and fixed values must agree. Fixed parameters and those at a bound have no uncertainty estimate.')),
       footer=tagList(modalButton('Cancel'),actionButton('fit_constraints_apply','Apply constraints',class='btn-primary'))))
   })
   observeEvent(input$constraint_target_choice,{
@@ -732,7 +749,9 @@ server <- function(input, output, session) {
     tryCatch({store_constraint_fields(constraint_target());constraint_target(next_target)},error=function(e){showNotification(conditionMessage(e),type='error');updateSelectizeInput(session,'constraint_target_choice',selected=constraint_target())})
   },ignoreInit=TRUE,priority=100)
   observeEvent(input$fit_constraints_apply,tryCatch({
-    method<-constraint_method();req(identical(method,settings()$method));store_constraint_fields(constraint_target());r<-constraint_draft();r$shared<-if(length(input$constraint_shared))as.list(input$constraint_shared)else NULL
+    method<-constraint_method();req(identical(method,settings()$method))
+    if(!identical(input$constraint_target_choice,constraint_target())) stop("Wait for the selected group to load.")
+    store_constraint_fields(constraint_target());r<-constraint_draft();r$shared<-if(length(input$constraint_shared))as.list(input$constraint_shared)else NULL
     rules<-pc_fit_constraints(settings()$fit_constraints);rules[[method]]<-if(length(r))r else NULL
     text<-if(length(rules))as.character(jsonlite::toJSON(rules,auto_unbox=TRUE,digits=17))else '{}';pc_fit_constraints(text)
     if(identical(settings()$fit_mode,'global')&&!length(r$shared))stop('Select at least one shared parameter for global fitting.')
@@ -744,7 +763,7 @@ server <- function(input, output, session) {
     for (key in names(s)) {
       v <- s[[key]]
       if (key %in% c("layout", "method", "graph", "error", "palette", "dpi", "group1", "group2", "correction", "annotation", "legend_position", "pca_missing", "pca_label_column", "pca_group_column")) updateSelectInput(session, key, selected = v)
-      else if (key %in% c("fit_mode","fit_weight","fit_replicates","fit_scope","xy_connections","xy_compare_group1","xy_compare_group2","xy_compare_correction")) updateSelectInput(session,key,selected=v)
+      else if (key %in% c("fit_mode","fit_weight","fit_replicates","fit_scope","xy_connections","xy_compare_group1","xy_compare_group2","xy_compare_test","xy_compare_correction")) updateSelectInput(session,key,selected=v)
       else if (is.logical(v)) updateCheckboxInput(session, key, value = v)
       else if (is.numeric(v)) updateNumericInput(session, key, value = v)
       else updateTextInput(session, key, value = v)
@@ -831,7 +850,7 @@ server <- function(input, output, session) {
     key <- paste(active_sheet(),active_view(),sep=":");h <- graph_history();entry <- h[[key]];if(is.null(entry) || !length(entry[[direction]])) return()
     target <- tail(entry[[direction]],1)[[1]]
     # Revalidate against the current observations before applying historical appearance.
-    target <- pc_graph_edit(raw(),settings(),target[intersect(names(target),c("graph","title","x_label","y_label","override_x_title","override_y_title","font_size","title_size","axis_title_size","axis_tick_size","text_color","axis_color","axis_line_width","palette","point_size","point_shape","line_width","xy_connections","xy_show_fit","xy_fit_band","error","show_points","show_p","legend_position","series_styles","grid_lines","log_x","log_y","x_min","x_max","y_min","y_max","width","height","x_tick_step","y_tick_step","x_tick_angle","ref_x","ref_y","x_axis_length","y_axis_length"))])
+    target <- pc_graph_edit(raw(),settings(),calculate=fits$sync,changes=target[intersect(names(target),c("graph","title","x_label","y_label","override_x_title","override_y_title","font_size","title_size","axis_title_size","axis_tick_size","text_color","axis_color","axis_line_width","palette","point_size","point_shape","line_width","xy_connections","xy_show_fit","xy_fit_band","error","show_points","show_p","legend_position","series_styles","grid_lines","log_x","log_y","x_min","x_max","y_min","y_max","width","height","x_tick_step","y_tick_step","x_tick_angle","ref_x","ref_y","x_axis_length","y_axis_length"))])
     entry[[direction]] <- head(entry[[direction]],-1);other <- if(direction=="undo") "redo" else "undo";entry[[other]] <- tail(c(entry[[other]],list(settings())),30);h[[key]] <- entry
     graph_skip(list(key=key,settings=target));graph_history(h);all <- view_book();all[[active_view()]]$settings <- target;views(all);update_settings(target)
   }
@@ -855,7 +874,7 @@ server <- function(input, output, session) {
   },error=notify_error))
   observeEvent(input$graph_choice,tryCatch({
     if(!identical(gallery_target(),graph_context())) stop("The graph changed. Reopen the gallery.")
-    candidate <- pc_graph_edit(raw(),settings(),list(graph=input$graph_choice$graph))
+    candidate <- pc_graph_edit(raw(),settings(),calculate=fits$sync,changes=list(graph=input$graph_choice$graph))
     all <- view_book();all[[active_view()]]$settings <- candidate;views(all);update_settings(candidate);removeModal()
   },error=notify_error))
   graph_context <- reactive(list(sheet=active_sheet(),view=active_view(),token=pc_graph_token(raw(),settings(),active_sheet(),active_view(),grid_generation())))
@@ -863,12 +882,13 @@ server <- function(input, output, session) {
   observeEvent(input$graph_edit,tryCatch({
     edit <- input$graph_edit; context <- graph_context()
     if(!identical(edit$sheet,context$sheet) || !identical(edit$view,context$view) || !identical(edit$token,context$token)) stop("The graph changed. Click it again to edit its current settings.")
-    next_settings <- pc_graph_edit(raw(),settings(),edit$changes)
+    next_settings <- pc_graph_edit(raw(),settings(),calculate=fits$sync,changes=edit$changes)
     all <- view_book(); all[[active_view()]]$settings <- next_settings; views(all); update_settings(next_settings)
     session$sendCustomMessage("rdatacraft-graph-edit",list(ok=TRUE,message="Graph updated."))
   },error=function(e) {notify_error(e);session$sendCustomMessage("rdatacraft-graph-edit",list(ok=FALSE,message=conditionMessage(e)))}))
   observeEvent(input$copy_vector,tryCatch({
     s <- settings(); state <- analysis_state()
+    if (isTRUE(state$pending)) stop("Wait for the current fit before exporting this figure.")
     if (!is.null(state$error) && s$show_p && s$method != "descriptive") stop("Resolve the analysis error or turn off P-value annotations before copying.")
     payload <- pc_vector_payload(pc_plot(normalized(),s,state$value),s)
     session$sendCustomMessage("rdatacraft-vector",payload)
@@ -1149,13 +1169,11 @@ conditionalPanel("input.prism_override",uiOutput("prism_rebuild_controls")),chec
     session$sendCustomMessage("rdatacraft-document", list(dirty = document_dirty(),
       name = if(document_open()) project_name() else "RDataCraft", path = project_path(), open=document_open(), revision = isolate(document_revision())))
   }, ignoreNULL = TRUE)
-  analysis_state <- reactive({
-    n <- normalized(); s <- settings()
-    tryCatch(list(value = pc_analyze(n, s$method, s$group1, s$group2, s), error = NULL),
-             error = function(e) list(value = NULL, error = conditionMessage(e)))
-  })
+  fits <- pc_fit_service(session,input,output,normalized,settings)
+  analysis_state <- fits$state
   xy_comparison_state<-reactive(tryCatch(list(value=pc_xy_comparisons(normalized(),settings()),error=NULL),error=function(e) list(value=NULL,error=conditionMessage(e))))
   graph_analysis<-reactive(pc_xy_attach_comparisons(analysis_state()$value,xy_comparison_state()$value))
+  analysis_tools <- pc_tools_server(input,output,session,normalized,settings,analysis_state,graph_analysis,raw,add_sheet,sheet_name,active_sheet,active_view)
   output$has_graph_comparison_p <- renderText(if(settings()$graph!="residual" && pc_comparison_p_available(graph_analysis())) "true" else "false")
   outputOptions(output,"has_graph_comparison_p",suspendWhenHidden=FALSE)
   output$xy_comparison_status<-renderUI({
@@ -1198,17 +1216,28 @@ conditionalPanel("input.prism_override",uiOutput("prism_rebuild_controls")),chec
     metric <- function(value, label) div(class = "metric", strong(value), span(label))
     if(n$layout=="multiple") return(tagList(metric(if(is.null(state$value$pca)) n$rows else nrow(state$value$pca$scores),"observations"),metric(if(is.null(state$value$pca)) length(n$groups) else length(state$value$pca$variables),"variables"),metric(if(is.null(state$value$pca)) "—" else paste0(round(sum(state$value$pca$scree$variance_percent[1:2]),1),"%"),"PC1 + PC2 variance")))
     tagList(metric(nrow(n$data), "observations"), metric(length(n$groups), "groups / series"),
-      metric(if (!is.null(state$error)) "Check analysis" else if (is.finite(state$value$p)) pc_p_value(state$value$p) else "—", "selected analysis P value"))
+      metric(if(isTRUE(state$pending)) "Fitting…" else if (!is.null(state$error)) "Check analysis" else if (is.finite(state$value$p)) pc_p_value(state$value$p) else "—", "selected analysis P value"))
   })
-  output$analysis_status <- renderUI({ state <- analysis_state(); if (!is.null(state$error)) div(class = "analysis-error", state$error) else div(class = "analysis-success", state$value$title) })
+  output$analysis_status <- renderUI({ state <- analysis_state(); if(isTRUE(state$pending)) p(fits$job$progress()) else if (!is.null(state$error)) div(class = "analysis-error", state$error) else div(class = "analysis-success", state$value$title) })
   output$analysis_banner <- renderUI({
     state <- analysis_state()
+    if(isTRUE(state$pending)) return(div(class="inline-note",fits$job$progress()))
     if (!is.null(state$error)) return(div(class="analysis-error",strong("Check your analysis: "),state$error))
     status <- state$value$fit_status
     if (!is.null(status) && any(status$status != "Fitted")) div(class="analysis-error",strong("Some series were not fitted: "),paste(status$series[status$status != "Fitted"],collapse=", "),". Open Analysis for the reason for each series.")
   })
   output$analysis_metrics <- renderUI({ req(analysis_state()$value); pc_analysis_results_ui(analysis_state()$value,normalized(),settings()) })
-  output$analysis_notes <- renderUI({ state <- analysis_state(); if (is.null(state$value)) p("Adjust the selected groups or table to run the analysis.") else tags$ul(lapply(state$value$notes, tags$li)) })
+  output$analysis_notes <- renderUI({
+    state <- analysis_state()
+    if(isTRUE(state$pending)) return(p("Fitting in the background…"))
+    if(is.null(state$value)) return(p("Check the analysis settings and selected groups."))
+    notes <- unique(as.character(state$value$notes))
+    flags <- unique(pc_review_analysis(normalized(),settings(),state$value))
+    tagList(
+      if(length(notes)) p(class="method-description",notes[1]),
+      if(length(flags)) tags$ul(class="analysis-flags",lapply(flags,tags$li)),
+      if(length(notes)>1L) tags$details(tags$summary(sprintf("Method notes (%d)",length(notes)-1L)),tags$ul(lapply(notes[-1],tags$li))))
+  })
   output$descriptive_table <- renderUI({ state <- analysis_state(); if (!is.null(state$value)) pc_summary_results_ui(state$value,normalized(),settings()) else pc_result_table_ui(pc_transpose_results(pc_summary(normalized())),"Source observation summary",TRUE) })
   output$model_details <- renderUI({r<-analysis_state()$value;tagList(if(!is.null(r)) pc_model_details_ui(r,normalized(),settings()),pc_xy_comparison_results_ui(xy_comparison_state()$value))})
   output$has_fit_residuals <- reactive({z<-analysis_state()$value$diagnostics;!is.null(z) && nrow(z)>0L})
@@ -1250,6 +1279,7 @@ conditionalPanel("input.prism_override",uiOutput("prism_rebuild_controls")),chec
   outputOptions(output, "save_project", suspendWhenHidden = FALSE)
   outputOptions(output, "save_project_copy", suspendWhenHidden = FALSE)
   restore_project <- function(p, name, path = "") {
+    fits$clear();analysis_tools$reset()
     advanced$reset();assistant$reset();r_analyses(pc_r_records(p$r_analyses))
     document_open(TRUE);prism_sources(pc_prism_archives(p$prism_sources));import_reports(pc_import_reports(p$import_reports))
     grid_generation(isolate(grid_generation()) + 1L)
@@ -1269,6 +1299,7 @@ conditionalPanel("input.prism_override",uiOutput("prism_rebuild_controls")),chec
     saved_signature(pc_signature(p$table, p$settings, book, id, ls, name,prism_sources(),import_reports(),r_analyses()))
     showNotification("Project opened. Data and settings restored.", type = "message", id = "project-opened", duration = 3)
   }
+  recovery <- pc_recovery_server(input,output,session,document_dirty,snapshot,document_open,restore_project,saved_signature,signature_state)
   observeEvent(input$open_project, tryCatch(restore_project(pc_load_project(input$open_project$datapath), pc_project_name(input$open_project$name)), error = notify_error))
   observeEvent(input$desktop_open_project, tryCatch({
     path <- input$desktop_open_project$path
@@ -1293,6 +1324,15 @@ conditionalPanel("input.prism_override",uiOutput("prism_rebuild_controls")),chec
     query<-shiny::parseQueryString(session$clientData$url_search)
     if(identical(query$rdatacraft_new_study,"1")) create_blank_study()
   },once=TRUE)
+  export_repro_file <- function(file) {
+    state <- analysis_state()
+    if(isTRUE(state$pending) || analysis_tools$pending()) stop("Wait for calculations to finish before exporting.")
+    if(!is.null(state$error)) stop(state$error)
+    if(!is.null(xy_comparison_state()$error)) stop(xy_comparison_state()$error)
+    req(state$value)
+    pc_repro_bundle(file,raw(),settings(),graph_analysis(),analysis_tools$current())
+  }
+  output$export_repro <- downloadHandler(filename="RDataCraft-analysis.zip",contentType="application/zip",content=export_repro_file)
   output$export_data <- downloadHandler(filename = "rdatacraft-data.csv", content = function(file) write.csv(raw(), file, row.names = FALSE, na = ""), contentType = "text/csv")
   for(key in c("export_xy_point_csv","export_xy_point_csv_analysis")) local({id<-key
     output[[id]]<-downloadHandler(filename="rdatacraft-xy-timepoint-comparisons.csv",content=function(file) {
@@ -1353,7 +1393,8 @@ conditionalPanel("input.prism_override",uiOutput("prism_rebuild_controls")),chec
     output[[paste0("export_", fmt)]] <- downloadHandler(filename = function() paste0("rdatacraft-figure.", fmt),
       content = function(file) {
         s <- settings(); state <- analysis_state()
-        if (!is.null(state$error) && s$show_p && s$method != "descriptive") stop("Resolve the analysis error before exporting this graph.")
+        if (isTRUE(state$pending)) stop("Wait for the current fit before exporting this figure.")
+    if (!is.null(state$error) && s$show_p && s$method != "descriptive") stop("Resolve the analysis error before exporting this graph.")
         device <- switch(fmt, svg = svglite::svglite, pdf = pc_pdf_device, png = pc_png_device)
         ggplot2::ggsave(file, pc_plot(normalized(), s, state$value), device = device,
                         width = s$width, height = s$height, units = "mm", dpi = s$dpi, bg = "white")
@@ -1377,6 +1418,9 @@ conditionalPanel("input.prism_override",uiOutput("prism_rebuild_controls")),chec
     } else if (input$method %in% unname(pc_methods(input$layout))) preset_method(input$method)
   }, priority = 100)
   assistant <- pc_assistant_server(input,output,session,open_r=function(r) advanced$draft(r),
+    calculate=fits$sync,calculated=function() list(value=graph_analysis(),error=if(!is.null(analysis_state()$error)) analysis_state()$error else xy_comparison_state()$error,
+      pending=analysis_state()$pending),
+    supplementary=analysis_tools$current,supplementary_pending=analysis_tools$pending,supplementary_id=analysis_tools$id,
     capture=function() list(open=document_open(),sheet=active_sheet(),view=active_view(),table=raw(),settings=settings(),name=sheet_name()),
     apply_result=function(result) {
       before <- layout_settings()

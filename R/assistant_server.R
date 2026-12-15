@@ -1,6 +1,8 @@
-pc_assistant_server <- function(input,output,session,capture,apply_result,open_r=NULL) {
+pc_assistant_server <- function(input,output,session,capture,apply_result,open_r=NULL,calculated=NULL,calculate=function(n,s) pc_analyze(n,s$method,s$group1,s$group2,s),
+                                supplementary=function() NULL,supplementary_pending=function() FALSE,supplementary_id=function() 0L) {
   connection_value<-shiny::reactiveVal(list())
   transport<-pc_connected_ai(function(message) session$sendCustomMessage('rdatacraft-ai-delivery',message),function(value) {shiny::isolate({
+    sync_connection()
     connection_value(value)
     if(!is.null(value$chatgpt)) {
       accounts<-value$chatgpt$accounts
@@ -17,7 +19,9 @@ pc_assistant_server <- function(input,output,session,capture,apply_result,open_r
       shiny::updateTextInput(session,'ai_endpoint',value=value$connection$endpoint)
       shiny::updateTextInput(session,'ai_model',value=value$connection$model)
     }
-    if(!is.null(value$model) && !identical(input$ai_model,value$model)) shiny::updateTextInput(session,'ai_model',value=value$model)
+    # $model would also match a discovery response containing only $models.
+    model<-value[["model"]]
+    if(is.character(model) && !identical(input$ai_model,model)) shiny::updateTextInput(session,'ai_model',value=model)
     if(!is.null(value$models)) {
       models<-value$models
       choices<-stats::setNames(vapply(models,function(x) if(is.null(x$id)) x$slug else x$id,character(1)),vapply(models,function(x) if(is.null(x$name)) x$display_name else x$name,character(1)))
@@ -31,12 +35,44 @@ pc_assistant_server <- function(input,output,session,capture,apply_result,open_r
   pending<-shiny::reactiveVal(NULL); ready<-shiny::reactiveVal(NULL); history<-shiny::reactiveVal(list())
   busy<-shiny::reactiveVal(FALSE); status<-shiny::reactiveVal("Ask about your analysis or describe a change. Local tools work offline.")
   notify<-function(message) {status(message);session$sendCustomMessage("rdatacraft-ai-state",list(busy=busy(),message=message))}
+  reset<-function(message='New study context. Describe what you want to do with this table.') {
+    p<-pending()
+    if(!is.null(p)) transport$cancel(p$id,announce=FALSE)
+    pending(NULL);ready(NULL);history(list());busy(FALSE);notify(message)
+    session$sendCustomMessage('rdatacraft-ai-reset',list())
+  }
+  # Neither the provider's credentials nor its account metadata belong in history.
+  # The bridge increments this number even on same-endpoint API reconnections.
+  connection_revision<-transport$revision()
+  sync_connection<-function() {
+    latest<-transport$revision()
+    if(identical(connection_revision,latest)) return(FALSE)
+    initial<-identical(connection_revision,0L) && !length(history()) && !busy() && is.null(ready())
+    connection_revision<<-latest
+    if(!initial) reset("The AI connection changed. A new conversation is ready.")
+    !initial
+  }
   fingerprint<-function(state) digest::digest(list(state$sheet,state$view,state$name,state$table,state$settings),algo="xxhash64")
-  record<-function(role,text) {h<-isolate(history());history(tail(c(h,list(list(role=role,text=substr(text,1,20000)))),30))}
-  show_plan<-function(state,plan) {
-    result<-pc_ai_prepare(state$table,state$settings,state$name,plan)
-    ready(if(length(result$operations)) list(source=fingerprint(state),result=result) else NULL)
-    record("assistant",result$answer);notify(if(length(result$operations)) "Preview ready. Review the operations before applying to a new table copy." else "Response ready.")
+  changed_results<-function(scope) {
+    !is.null(scope$supplement) && (isTRUE(supplementary_pending()) || !identical(scope$supplement,supplementary_id()))
+  }
+  stale_message<-"Supplementary results changed. Send again to use the current results."
+  shiny::observeEvent(supplementary_id(),{
+    p<-pending()
+    if(changed_results(p$scope)) {
+      transport$cancel(p$id,announce=FALSE)
+      pending(NULL);busy(FALSE);notify(stale_message)
+    }
+    if(changed_results(ready()$scope)) {ready(NULL);notify(stale_message)}
+  },ignoreInit=TRUE)
+  record<-function(role,text,scope=NULL) {
+    h<-isolate(history())
+    history(tail(c(h,list(list(role=role,text=substr(text,1,20000),scope=scope))),30))
+  }
+  show_plan<-function(state,plan,scope=NULL) {
+    result<-pc_ai_prepare(state$table,state$settings,state$name,plan,calculate=calculate)
+    ready(if(length(result$operations)) list(source=fingerprint(state),result=result,scope=scope) else NULL)
+    record("assistant",result$answer,scope);notify(if(length(result$operations)) "Preview ready. Review the operations before applying to a new table copy." else "Response ready.")
   }
   fail<-function(e) {busy(FALSE);pending(NULL);ready(NULL);notify(conditionMessage(e))}
   shiny::observeEvent(input$assistant_connection,{
@@ -47,11 +83,23 @@ pc_assistant_server <- function(input,output,session,capture,apply_result,open_r
   shiny::observeEvent(input$assistant_native_status,notify(pc_ai_text(input$assistant_native_status$message,1000)))
   send_request<-function(prompt,share) tryCatch({
     if(busy()) {notify("Finish or stop the current request first.");return()}
+    if(isTRUE(transport$changing())) stop("The AI connection is changing. Wait for it to finish and send again.")
+    if(sync_connection()) return()
     prompt<-trimws(pc_ai_text(prompt,6000));if(!nzchar(prompt)) stop("Enter a question or describe the change you want.")
     state<-capture();if(identical(state$open,FALSE)) stop('Create or open a study before asking about its data.')
-    context<-pc_ai_context(state$table,state$settings,state$name,isTRUE(share))
-    id<-paste0(as.integer(Sys.time()),"-",sample.int(1e8,1));pending(list(id=id,state=state));ready(NULL);busy(TRUE)
-    prior<-tail(history(),10);record("user",prompt);notify("Thinking with the connected model…")
+    uses_results<-isTRUE(share) || identical(prompt,pc_ai_methods_prompt())
+    if(uses_results && isTRUE(supplementary_pending())) stop("Wait for the supplementary analysis to finish before sharing results or drafting Methods.")
+    current <- if(isTRUE(share) && !is.null(calculated)) calculated()
+    if(isTRUE(current$pending)) stop("The fit is still running. Wait for it to finish before sharing results.")
+    context<-pc_ai_context(state$table,state$settings,state$name,isTRUE(share),current,
+                           supplement=if(isTRUE(share)) supplementary())
+    # Keep local checks and any previously shared numbers out of unshared requests.
+    scope <- list(sheet=state$sheet,view=state$view,shared=isTRUE(share),connection=connection_revision,
+                  supplement=if(uses_results) supplementary_id(),source=if(isTRUE(share)) fingerprint(state))
+    id<-paste0(as.integer(Sys.time()),"-",sample.int(1e8,1));pending(list(id=id,state=state,scope=scope,started=Sys.time()));ready(NULL);busy(TRUE)
+    prior <- tail(Filter(function(m) identical(m$scope,scope),history()),10)
+    prior <- lapply(prior,function(m) m[c("role","text")])
+    record("user",prompt,scope);notify("Waiting for the selected model…")
     request<-list(id=id,instructions=pc_ai_instructions(),prompt=prompt,context=context,history=prior,schema=pc_ai_schema())
     transport$start(request)
   },error=fail)
@@ -63,10 +111,12 @@ pc_assistant_server <- function(input,output,session,capture,apply_result,open_r
     if(is.null(request) || !identical(value$id,request$id)) return()
     busy(FALSE);pending(NULL)
     if(!isTRUE(value$ok)) stop(pc_ai_text(value$message,1500))
+    if(sync_connection()) return()
+    if(changed_results(request$scope)) stop(stale_message)
     text<-pc_ai_text(value$response,100000)
     plan<-jsonlite::fromJSON(text,simplifyVector=FALSE)
     if(!identical(fingerprint(request$state),fingerprint(capture()))) stop("The active table or graph changed during the request. Send again to use its current state.")
-    show_plan(request$state,plan)
+    show_plan(request$state,plan,request$scope)
   },error=fail))
   shiny::observeEvent(input$assistant_stop,{
     p<-pending();if(!is.null(p)) {transport$cancel(p$id,announce=FALSE)}
@@ -84,6 +134,8 @@ pc_assistant_server <- function(input,output,session,capture,apply_result,open_r
   },error=fail))
   shiny::observeEvent(input$assistant_apply,tryCatch({
     proposed<-ready();if(is.null(proposed)) stop("Preview an operation first.")
+    if(!is.null(proposed$scope) && sync_connection()) return()
+    if(changed_results(proposed$scope)) stop(stale_message)
     if(!identical(proposed$source,fingerprint(capture()))) stop("The source table or graph changed. Generate a fresh preview first.")
     if(!is.null(proposed$result$r_draft)) {
       if(is.null(open_r)) stop('Advanced R is unavailable in this session.')
@@ -116,7 +168,13 @@ pc_assistant_server <- function(input,output,session,capture,apply_result,open_r
     v<-connection_value()
     if(is.character(v$status) && startsWith(v$status,'Connected ·')) v$status else 'No provider connected · set up through AI → Accounts and Models…'
   })
-  output$assistant_status<-shiny::renderText(status())
+  output$assistant_status<-shiny::renderText({
+    if(!busy() || is.null(pending()$started)) return(status())
+    shiny::invalidateLater(1000,session)
+    elapsed <- max(0,floor(as.numeric(difftime(Sys.time(),pending()$started,units="secs"))))
+    stage <- if(elapsed<3) "Sending request" else if(elapsed<45) "Waiting for the selected model" else "Still waiting for the provider. You can stop this request."
+    paste(stage,"·",elapsed,"s")
+  })
   for(id in c("assistant_history","assistant_operations","assistant_context","assistant_status","assistant_connection_summary")) shiny::outputOptions(output,id,suspendWhenHidden=FALSE)
   api_body<-function() list(connection=list(provider=input$ai_provider,endpoint=if(identical(input$ai_provider,'compatible')) input$ai_endpoint else '',apiKey=if(is.null(input$ai_key)) '' else input$ai_key))
   op<-function(action,body=list()) tryCatch({if(action=='sign_in') session$sendCustomMessage('rdatacraft-ai-connection',list(notice='Complete sign-in and consent in your browser, then return here.',loginBusy=TRUE));transport$command(action,body)},error=function(e) {notify(conditionMessage(e));session$sendCustomMessage('rdatacraft-ai-connection',list(error=conditionMessage(e),loginBusy=FALSE))})
@@ -144,6 +202,5 @@ pc_assistant_server <- function(input,output,session,capture,apply_result,open_r
   shiny::observeEvent(input$ai_settings_closed,{shiny::updateTextInput(session,'ai_key',value='');op('cancel_login')})
   session$onSessionEnded(function() transport$close())
   compose<-function(prompt) {session$sendCustomMessage('rdatacraft-ai-compose',list(prompt=pc_ai_text(prompt,6000)));invisible(TRUE)}
-  reset<-function() {p<-pending();if(!is.null(p)) transport$cancel(p$id,announce=FALSE);pending(NULL);ready(NULL);history(list());busy(FALSE);notify('New study context. Describe what you want to do with this table.');session$sendCustomMessage('rdatacraft-ai-reset',list())}
   invisible(list(pending=pending,ready=ready,history=history,busy=busy,compose=compose,reset=reset))
 }

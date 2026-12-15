@@ -33,7 +33,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .toolbar-button[data-command="open"] svg { color: #897546; }
 .toolbar-button[data-command="analysis"] svg { color: #6e6c88; }
 .toolbar-spacer { flex: 1; }
-.app-shell { min-height: 0; height: calc(100vh - 94px); overflow: hidden; }
+.app-shell { min-height: 0; height: calc(100vh - var(--chrome-height,94px)); overflow: hidden; }
 .sidebar { background: var(--surface-soft); border-right: 1px solid var(--line); color: var(--ink); width: 268px; flex-basis: 268px; min-height: calc(100vh - 94px); padding: 18px 12px; }
 .sidebar .brand { display: none; }
 .workspace-label { color: var(--text-secondary); font-size: 11.616px; letter-spacing: .8px; margin: 0 8px 12px; }
@@ -151,13 +151,15 @@ body[data-runtime="desktop"] .desktop-only { display: initial; }
 .sidebar label{font-size: 12.584px;color:var(--text-secondary)}
 .sheet-actions{display:flex;gap:6px;margin-bottom:16px}
 .sheet-actions .btn{font-size: 12.584px;padding:5px 8px}
-.analysis-controls{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-end}
-.analysis-controls>.shiny-input-container:first-child{min-width:300px;flex:1}
+.analysis-controls{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:12px 16px;align-items:end}
+.analysis-controls>.form-group:first-child {grid-column:auto}
+.analysis-controls:not(:has(.shiny-conditional--shown))>.form-group:first-child {grid-column:1/-1}
+.analysis-controls:has(.shiny-conditional--shown #fit_scope):has(.shiny-conditional--shown #group1)>.form-group:first-child {grid-column:1/-1}
 .analysis-controls .shiny-input-container{margin-bottom:0}
 /* Keep parameter controls compact while honoring Shiny's hidden conditions. */
 .analysis-controls>.shiny-panel-conditional.shiny-conditional--shown {display:contents}
-.analysis-controls .shiny-input-container {flex:1 1 210px;width:auto;min-width:180px;max-width:100%}
-.analysis-controls>p, .analysis-controls>.shiny-panel-conditional>p {flex:1 0 100%;margin-bottom:0}
+.analysis-controls .shiny-input-container {width:100%;min-width:0;max-width:100%}
+.analysis-controls .selectize-control {margin:0}
 .transform-card{margin-top:20px;padding:22px}
 .transform-controls{display:flex;flex-wrap:wrap;gap:16px 20px;align-items:flex-end}
 .transform-controls .shiny-input-container{flex:1 1 240px;max-width:320px;width:auto;margin:0}
@@ -323,8 +325,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 
 /* Docked internal assistant; document and figure typography remain independent. */
 .assistant-panel[hidden] {display:none!important}
-.assistant-panel {position:fixed;right:0;top:94px;bottom:0;width:360px;z-index:20;border-left:1px solid var(--line);background:var(--surface-soft);display:flex;flex-direction:column;font-size:12.584px;box-shadow:-3px 0 12px #263b3208}
-.assistant-open .main-shell {margin-right:360px;width:calc(100% - 628px)}
+.assistant-panel {position:fixed;right:0;top:var(--chrome-height,94px);bottom:0;width:360px;z-index:20;border-left:1px solid var(--line);background:var(--surface-soft);display:flex;flex-direction:column;font-size:12.584px;box-shadow:-3px 0 12px #263b3208}
 .assistant-open .studio-layout {grid-template-columns:minmax(0,1fr)}
 .assistant-heading {display:flex;align-items:center;justify-content:space-between;padding:13px 15px;border-bottom:1px solid var(--line)}
 .assistant-heading h2 {font-size:15.488px;margin:0;font-weight:650}.assistant-heading button {font-size:21.296px;border:0;background:transparent;color:var(--muted);padding:0 5px}
@@ -332,7 +333,7 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 .assistant-scroll h3 {font-size:13.552px;margin:0 0 10px}.assistant-scroll .btn {font-size:11.616px;padding:5px 9px}
 .assistant-connection {padding:10px;border:1px solid var(--line);border-radius:5px;background:#fff;line-height:1.5;overflow-wrap:anywhere}
 #assistant_status {margin:5px 0 8px;font-size:11.616px;white-space:pre-wrap}
-#assistant_prompt {font-size:12.584px;min-height:100px;line-height:1.5;resize:vertical}
+#assistant_prompt {font-size:12.584px;min-height:76px;line-height:1.45;resize:vertical}
 .assistant-note {font-size:10.89px;line-height:1.5;color:var(--muted);margin:8px 0}.assistant-actions {display:flex;gap:7px;margin-top:10px}
 .assistant-scroll summary {font-size:11.616px}.assistant-template {margin:4px 5px 4px 0}
 #assistant_context {font-size:11.616px;line-height:1.5;margin-bottom:8px;overflow-wrap:anywhere}
@@ -341,8 +342,6 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 #assistant_operations p,#assistant_history>.muted {font-size:11.616px;line-height:1.5}#assistant_operations ol {padding-left:20px;font-size:11.616px}#assistant_operations ul {padding-left:15px;font-size:10.89px;overflow-wrap:anywhere}
 .assistant-preview {display:block;width:100%;height:auto;border:1px solid var(--line);background:white;margin:10px 0}
 #assistant_operations pre {font-size:10.89px;max-height:220px;overflow:auto;white-space:pre-wrap}
-@media(max-width:1100px){.assistant-panel{width:330px}.assistant-open .main-shell{margin-right:330px;width:calc(100% - 610px)}.assistant-open .sidebar{width:220px;flex-basis:220px}}
-@media(max-width:800px){.assistant-panel{width:min(360px,95vw);box-shadow:-8px 0 25px #263b3220}.assistant-open .main-shell{margin-right:0;width:calc(100% - 240px)}}
 
 .pca-control-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 22px;align-items:start}.pca-control-grid .shiny-input-container{width:100%}.pca-results h4{font-size:13.552px;margin:22px 0 10px}.pca-results{overflow:auto}@media(max-width:800px){.pca-control-grid{grid-template-columns:1fr}}
 
@@ -475,7 +474,6 @@ body[data-runtime="desktop"] .welcome-prism {display:none}
 .assistant-panel pre{max-height:180px;overflow:auto;font-size:11.5px;white-space:pre-wrap}
 .assistant-local-tools{border-top:1px solid #e1e7e2;margin-top:10px;padding-top:8px}
 .assistant-local-tools .btn{margin:6px 3px 0 0}
-.assistant-open .main-shell{margin-right:390px;width:calc(100% - 690px)}
 .r-workflow-steps{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:15px;color:#365b45;font-size:13px}
 .r-workflow-steps span{background:#e9f0e9;border:1px solid #d5dfd5;border-radius:6px;padding:8px 12px}
 .r-workbench{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;align-items:start}
@@ -489,19 +487,43 @@ body[data-runtime="desktop"] .welcome-prism {display:none}
 #r_status{color:#365b45;line-height:1.5;margin:10px 0}
 .r-workbench pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .r-workbench .r-result-figure{max-width:100%;height:auto}
-@media(max-width:1300px){.r-workbench{grid-template-columns:minmax(0,1fr)}.assistant-open .main-shell{width:calc(100% - 580px)}}
-@media(max-width:800px){.assistant-panel{width:min(390px,100vw);top:94px}.assistant-open .main-shell{margin-right:0;width:calc(100% - 220px)}}
-
-/* Figure settings and AI remain independently visible, tiled side by side. */
-.assistant-open{--ai-panel-width:390px;--open-navigator-width:300px}
-.assistant-open .assistant-panel{width:var(--ai-panel-width)}
-.assistant-open .main-shell{margin-right:var(--ai-panel-width);width:calc(100% - var(--open-navigator-width) - var(--ai-panel-width))}
-.assistant-open:not(.inspector-hidden) .studio-layout{grid-template-columns:minmax(0,1fr) 260px;gap:12px}
-.assistant-open:not(.inspector-hidden) .inspector{display:block;position:sticky;top:0;min-width:0;max-height:calc(100vh - 185px);overflow-y:auto}
-.assistant-open.inspector-hidden .studio-layout{grid-template-columns:minmax(0,1fr)}
-.assistant-open .studio-layout .canvas-card{min-width:0}
-@media(max-width:1100px){.assistant-open{--ai-panel-width:330px;--open-navigator-width:220px}.assistant-open .sidebar{width:220px;flex-basis:220px}.assistant-open:not(.inspector-hidden) .studio-layout{grid-template-columns:minmax(0,1fr) 240px}}
-@media(max-width:850px){.assistant-open{--ai-panel-width:300px;--open-navigator-width:180px}.assistant-open .sidebar{width:180px;flex-basis:180px}}
+/* Measure the available workspace after docking the assistant. */
+.main-shell {container:workspace / inline-size;flex:1 1 auto}
+.assistant-open {--ai-panel-width:clamp(330px,27vw,390px);--open-navigator-width:clamp(220px,19vw,284px)}
+.assistant-open .assistant-panel {width:var(--ai-panel-width)}
+.assistant-open .sidebar {width:var(--open-navigator-width);flex:0 0 var(--open-navigator-width)}
+.assistant-open .main-shell {margin-right:var(--ai-panel-width);width:calc(100% - var(--open-navigator-width) - var(--ai-panel-width))}
+.assistant-open:not(.inspector-hidden) .studio-layout {grid-template-columns:minmax(0,1fr) 260px;gap:12px}
+.assistant-open:not(.inspector-hidden) .inspector {display:block;position:sticky;top:0;min-width:0;max-height:calc(100vh - var(--chrome-height,94px) - 80px);overflow-y:auto}
+.assistant-open.inspector-hidden .studio-layout {grid-template-columns:minmax(0,1fr)}
+.studio-layout .canvas-card {min-width:0}
+@media(max-width:950px) {
+  .assistant-open {--ai-panel-width:300px;--open-navigator-width:202px}
+}
+@container workspace (max-width:940px) {
+  .r-workbench {grid-template-columns:minmax(0,1fr)}
+  .content {padding:16px}
+}
+@container workspace (max-width:680px) {
+  .content {padding:12px}
+  .studio-layout, .assistant-open:not(.inspector-hidden) .studio-layout {grid-template-columns:minmax(0,1fr)}
+  .assistant-open:not(.inspector-hidden) .inspector, .studio-layout .inspector {position:static;max-height:none;overflow:visible}
+  .data-toolbar,.pca-control-grid,.layout-controls {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .layout-workspace {grid-template-columns:minmax(0,1fr)}
+  .canvas-toolbar {height:auto;flex-wrap:wrap;gap:6px}
+  .figure-view-tools {padding:8px 10px}
+  .page-heading {margin-bottom:10px}
+  .page-heading h1 {font-size:17px}
+  .page-heading > div > p {margin-bottom:0}
+  .tab-pane[data-value="figure"] .page-heading p {display:none}
+  .graph-toolbars {gap:5px;padding:7px 8px}
+  .graph-tool-label {display:none}
+  .graph-tool-group {gap:4px}
+  .graph-toolbars .btn {padding:5px 6px;min-height:30px}
+  #graph_edit_status {min-height:0}
+  .export-card, .export-actions {flex-wrap:wrap}
+  .card-surface {padding:14px}
+}
 /* Constraint editing remains usable on short displays; footer stays reachable. */
 .constraint-dialog{max-height:calc(100dvh - 190px);overflow:auto;overscroll-behavior:contain}
 .constraint-table-scroll{max-width:100%;overflow:auto;max-height:42dvh}
@@ -510,10 +532,163 @@ body[data-runtime="desktop"] .welcome-prism {display:none}
 .constraint-table .control-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .constraint-table th{white-space:nowrap;vertical-align:middle}
 .constraint-table .checkbox label{font-size:12px;white-space:normal}
-@media(max-height:760px){.assistant-workspace{gap:7px}.assistant-conversation{min-height:65px!important}.assistant-review{min-height:65px!important}.assistant-composer{min-height:155px!important}.assistant-composer textarea{min-height:64px;max-height:110px}.assistant-panel .assistant-heading{padding:7px 12px}.assistant-panel .assistant-note{margin:3px 0}}
-@media(max-width:1100px){.assistant-open{--ai-panel-width:310px;--open-navigator-width:180px}.assistant-open .sidebar{width:180px;flex-basis:180px}.assistant-open:not(.inspector-hidden) .studio-layout{grid-template-columns:minmax(0,1fr)}.assistant-open:not(.inspector-hidden) .inspector{position:static;max-height:35dvh;overflow:auto}.assistant-open .content{padding:12px}.analysis-controls{min-width:0}.analysis-controls .form-group{min-width:0}}
+@media(max-height:760px){.assistant-workspace{gap:7px}.assistant-conversation{min-height:65px!important}.assistant-review{min-height:65px!important}.assistant-composer{min-height:155px!important}#assistant_prompt{height:62px;min-height:56px;max-height:110px}.assistant-panel .assistant-heading{padding:7px 12px}.assistant-panel .assistant-note{margin:3px 0}}
 @media(max-width:700px){.assistant-open{--ai-panel-width:min(330px,48vw);--open-navigator-width:0px}.assistant-open .sidebar{display:none}.assistant-open .main-shell{width:calc(100% - var(--ai-panel-width));min-width:0}.assistant-panel .assistant-heading h2{font-size:16px}.assistant-panel .assistant-workspace{padding:7px;gap:7px}.constraint-dialog{max-height:calc(100dvh - 165px)}.modal-dialog{margin:8px;max-width:calc(100vw - 16px)}}
 .constraint-table{table-layout:fixed;width:100%}
 .constraint-table th:first-child{width:100px}
 .constraint-table .shiny-input-container{width:100%!important;min-width:95px}
 .constraint-table input.form-control{width:100%;min-width:95px}
+
+/* Analysis tools wrap in the available workspace, including tiled AI/settings. */
+.analysis-lab .section-heading, .analysis-lab .section-heading>div, .fit-progress {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0;
+}
+.analysis-lab .section-heading { justify-content:space-between; }
+.analysis-lab .section-heading h3 { margin:0; }
+.analysis-lab .btn { white-space:normal; max-width:100%; }
+.analysis-lab .result-table-scroll { max-height:360px; overflow:auto; }
+.analysis-lab .result-table-scroll thead th {position:sticky;top:0;z-index:2;background:#f0f6f3;}
+.analysis-lab .shiny-input-container { max-width:100%; }
+.fit-progress {color:#266558; padding-top:4px;}
+#tool_status:empty {display:none;}
+
+/* Scannable analysis workspace with persistent, keyboard-accessible shortcuts. */
+.topbar .analysis-jumps {display:flex;gap:2px;align-items:center;margin-left:auto}
+.topbar .analysis-jumps[hidden] {display:none}
+.analysis-jumps button {font:inherit;font-weight:500;background:transparent;border:0;border-radius:4px;color:var(--accent-strong);padding:6px 10px}
+.analysis-jumps button:hover, .analysis-jumps button:focus-visible {background:var(--accent-soft)}
+#analysis-setup {margin-bottom:12px}
+#analysis-setup h1 {margin:0;overflow-wrap:anywhere}
+#analysis-setup:focus, .card-surface[tabindex="-1"]:focus {outline:none}
+#analysis-setup:focus-visible h1, .card-surface[tabindex="-1"]:focus-visible h3 {color:var(--accent-strong);text-decoration:underline;text-underline-offset:4px}
+.analysis-controls {padding:15px 18px;margin-bottom:0;border-radius:6px 6px 0 0;box-shadow:none}
+.analysis-controls:has(+ .shiny-conditional--shown) {border-radius:6px;margin-bottom:12px}
+.analysis-controls .selectize-input .item {white-space:normal;overflow-wrap:anywhere}
+.analysis-controls .selectize-input.locked {background:var(--chrome);color:var(--text-secondary)}
+.analysis-controls #fit_constraints_open {min-height:38px;white-space:normal}
+.constraint-table input:disabled {background:var(--chrome);color:var(--text-secondary);opacity:1}
+.analysis-lab {padding:10px 18px;border-radius:0 0 6px 6px;margin:-1px 0 12px;background:var(--surface-soft)}
+.analysis-actions {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.analysis-actions .btn, .analysis-results .btn, #analysis-summary .btn, #model_downloads .btn {padding:7px 11px;font-size:13px;white-space:normal}
+.analysis-actions .btn {min-height:34px}
+.analysis-actions #export_repro {margin-left:auto}
+.analysis-actions [aria-disabled="true"] {opacity:.55;cursor:wait}
+.analysis-lab .fit-progress {padding:10px 0 3px;overflow-wrap:anywhere}
+.analysis-lab #tool_result:not(:empty) {margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.analysis-lab #tool_result h4 {font-size:16px;margin:0}
+.tool-requirements {margin:8px 0 14px}
+.tool-requirements summary, .assumptions summary {color:var(--accent-strong);font-weight:500;cursor:pointer;font-size:13px}
+.tool-requirements ul, .assumptions ul {padding-left:20px;margin:6px 0}
+.assumptions {padding:13px 18px;margin-bottom:12px}
+.assumptions h3 {margin:0 0 5px}
+.assumptions p, .assumptions li, #tool_result li {font-size:13px;line-height:1.5;margin:3px 0;color:var(--text-secondary);overflow-wrap:anywhere}
+.assumptions .analysis-flags {background:#fff9ea;border-left:3px solid #d49c34;padding:6px 12px 6px 26px;border-radius:3px}
+.assumptions .analysis-flags li {color:#634b21}
+.assumptions details {margin:7px 0 0}
+.analysis-results, #analysis-summary, #analysis-details {padding:14px 18px;margin-bottom:12px}
+.analysis-results .section-heading, #analysis-summary .section-heading {margin-bottom:8px}
+.analysis-results .section-heading h3, #analysis-summary .section-heading h3 {margin:0}
+#analysis-summary .section-heading > div {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#analysis_metrics .curve-results-scroll {max-height:68vh;overflow:auto}
+#analysis_metrics .curve-results-table thead th {position:sticky;top:0;z-index:3}
+#analysis_metrics .curve-results-table thead th:first-child {z-index:4}
+#analysis_metrics .curve-results-table th,#analysis_metrics .curve-results-table td {padding:9px 12px!important}
+@container workspace (max-width:875px) {
+  .analysis-controls {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}
+  .analysis-controls:not(:has(.shiny-conditional--shown #fit_scope))>.form-group:first-child {grid-column:1/-1}
+  .analysis-controls,.analysis-lab,.assumptions,.analysis-results,#analysis-summary,#analysis-details {padding:12px 14px}
+  #analysis_metrics .curve-results-table th,#analysis_metrics .curve-results-table td {min-width:164px;width:164px}
+  #analysis_metrics .curve-results-table th:first-child,#descriptive_table .result-table th:first-child,#model_details .result-table th:first-child {min-width:180px;width:180px}
+}
+@container workspace (max-width:640px) {
+  .topbar {padding:0 12px}
+  .topbar:has(.analysis-jumps:not([hidden])) > div:first-child {display:none}
+  .topbar .analysis-jumps {width:100%;justify-content:space-between}
+  .analysis-jumps button {padding:6px 4px}
+  .analysis-actions #export_repro {margin:0}
+  .analysis-controls {gap:10px}
+  #analysis_metrics .curve-results-table th:first-child,#descriptive_table .result-table th:first-child,#model_details .result-table th:first-child {min-width:138px;width:138px;white-space:normal;overflow-wrap:anywhere}
+  #analysis_metrics .curve-results-table .curve-se-row th:first-child {padding-left:15px!important}
+}
+@container workspace (max-width:455px) {
+  .data-toolbar, .analysis-controls, .pca-control-grid, .layout-controls {grid-template-columns:minmax(0,1fr)}
+  #analysis_metrics .curve-results-table th:first-child,#descriptive_table .result-table th:first-child,#model_details .result-table th:first-child {position:static}
+}
+
+/* Keep the table navigator, privacy control and Send visible on laptops. */
+.commandbar {overflow-x:auto}
+.commandbar .toolbar-button {white-space:nowrap}
+.commandbar .toolbar-group {flex-shrink:0}
+.navigator-family>summary {padding:9px 6px}
+.navigator-summary-content {gap:2px}
+.table-name {max-width:100%}
+.assistant-composer-fields .form-group:last-of-type {margin-bottom:5px}
+.assistant-composer .checkbox {line-height:1.35}
+.assistant-composer {max-height:52%}
+.assistant-workspace {overflow-y:auto}
+.assistant-panel .assistant-composer summary {color:var(--accent-strong);font-size:12.5px}
+@media(max-width:1240px) {
+  .commandbar {gap:3px;padding-inline:5px}
+  .toolbar-group {padding-right:3px}
+  .toolbar-button {min-width:41px;padding-inline:5px}
+  .sidebar {width:240px;flex-basis:240px;padding:12px 10px}
+  .sidebar-create {margin:10px 0 12px;gap:5px}
+  .sidebar-create .btn {padding:7px 6px}
+  .navigator-view {padding:5px 6px 6px 10px}
+  .view-links .sheet-link {gap:4px;padding:7px 4px}
+}
+@media(max-width:1100px) {
+  .toolbar-button {padding-inline:3px}
+  .assistant-open .sidebar-create {display:grid;grid-template-columns:1fr 1fr}
+  .assistant-open .sidebar-create .btn {white-space:normal;line-height:1.25;padding:6px 3px;min-width:0}
+  .assistant-open .navigator-view {padding-left:6px}
+  .assistant-open .view-links .sheet-link svg {display:none}
+  .assistant-open .view-links .sheet-link {justify-content:center}
+  .workspace-nav .nav-item.btn {padding:7px 2px}
+}
+@media(max-height:760px) {
+  .assistant-panel .assistant-heading {padding:7px 12px}
+  .assistant-workspace {padding:8px;gap:6px}
+  .assistant-workspace>section {padding:8px}
+  .assistant-composer .form-group, #assistant_context {margin-bottom:5px}
+  .assistant-composer .checkbox {margin:4px 0}
+  .assistant-actions {margin-top:5px}
+  .assistant-panel .btn {padding:5px 8px}
+  .assistant-panel .assistant-note {margin:3px 0 0}
+  .sidebar {padding-block:12px}
+  .sidebar-create {margin:9px 0 12px}
+  .sidebar .workspace-nav {margin:8px 0}
+  #project_navigator {margin-top:9px}
+}
+
+
+/* Compact graph toolbar when both docks are present. */
+#show_docked_settings {display:none;color:var(--accent-strong);font:inherit;font-weight:600;background:transparent;border:0;padding:3px 5px;cursor:pointer}
+#figure_settings:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+.assistant-open .canvas-toolbar .muted {display:none}
+.assistant-open .canvas-toolbar .shiny-input-container {max-width:100%;min-width:0;flex:1}
+.assistant-open .graph-toolbars {padding:8px 9px;gap:5px}
+.assistant-open .graph-tool-group {gap:4px}
+.assistant-open .graph-tool-label {display:none}
+.assistant-open .graph-toolbars .btn {padding:5px 7px;min-height:30px}
+.assistant-open .canvas-toolbar, .assistant-open .figure-view-tools {padding:6px 10px;gap:6px}
+.assistant-open .figure-view-tools select {max-width:128px}
+.assistant-open .canvas-toolbar {min-height:46px}
+.assistant-open #figure_viewport {min-height:0}
+@media(max-width:1100px) {
+  body:not(.inspector-hidden) #show_docked_settings {display:inline-block}
+}
+@container workspace (max-width:680px) {
+  body:not(.inspector-hidden) #show_docked_settings {display:inline-block;font-size:12px;line-height:1.25;padding:2px}
+  .figure-view-tools select {max-width:124px}
+}
+@media(max-height:760px) {
+  .constraint-dialog {max-height:none}
+  .modal-body:has(.constraint-dialog) {padding-block:10px}
+  .constraint-dialog p {margin-bottom:8px;font-size:13px;line-height:1.45}
+  .constraint-dialog .form-group {margin-bottom:6px}
+  .constraint-table .form-group, .constraint-table .checkbox {margin:0}
+  .constraint-table.table > tbody > tr > td {padding-block:6px}
+  .constraint-dialog #constraint_shared {width:100%}
+}
+

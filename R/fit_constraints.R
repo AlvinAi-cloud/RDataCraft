@@ -113,7 +113,7 @@ pc_profile_limits <- function(objective, center, domain, step, max_step) {
       value <- objective(outer)
       if (!is.finite(value)) break
       if (value >= 0) {
-        crossing <- tryCatch(stats::uniroot(objective, sort(c(inner, outer)), tol=1e-9),
+        crossing <- tryCatch(stats::uniroot(function(z) {v<-objective(z); if(!is.finite(v))stop("Unresolved profile"); v}, sort(c(inner, outer)), tol=1e-9),
                              error=function(e) NULL)
         # A discontinuity or failed nuisance fit is not a threshold crossing.
         if (!is.null(crossing) && is.finite(crossing$f.root) &&
@@ -210,15 +210,33 @@ pc_fit_rules<-function(options,method,group) {
  base
 }
 
+# Test proximity in the units of each coefficient. An absolute tolerance of
+# 1e-6 incorrectly marked all nanomolar concentrations expressed in M as zero.
+pc_bound_hits <- function(p, lower, upper) {
+  near <- function(b) is.finite(b) & abs(p-b) <= 1e-6 * pmax(abs(p),abs(b),.Machine$double.xmin)
+  names(p)[near(lower) | near(upper)]
+}
+
+pc_dose_grid <- function(x, size=240L) {
+  z <- range(log10(x[x>0]))
+  c(if(any(x==0)) 0,10^seq(z[1],z[2],length.out=size-as.integer(any(x==0))))
+}
+
+# Continuous zero-dose limit. Do not substitute a small fake concentration.
+pc_dose_fraction <- function(x,hill,mid) {
+  ifelse(x==0,as.numeric(hill<0),plogis(hill*(log10(pmax(x,.Machine$double.xmin))-mid)))
+}
+
 pc_constrained_fit <- function(n,method,group,options,spec_only=FALSE) {
  original_method<-method
  rules<-pc_fit_rules(options,method,group)
  if(method=='threepl') {method<-'fourpl';rules$hill<-list(fixed=log(10))}
  keys<-pc_fit_parameters(method)
  prep<-pc_fit_data(n,group,options);a<-prep$data;x<-a$x;y<-a$value;span<-max(diff(range(y)),1e-6);xr<-max(diff(range(x)),1e-6)
- if(any(x<=0)&&method%in%c('fourpl','power','logarithmic'))stop('This model requires positive X values.')
+ if(method=='fourpl' && (any(x<0)||!any(x>0)))stop('Use nonnegative concentrations with at least one positive dose.')
+ if(any(x<=0)&&method%in%c('power','logarithmic'))stop('This model requires positive X values.')
  if(any(x<0)&&method%in%c('decay','association','michaelis'))stop('This model requires nonnegative X values.')
- start<-switch(method,linear=c(mean(y),0),origin=mean(y)/max(mean(x),1e-6),quadratic=c(mean(y),0,0),cubic=c(mean(y),0,0,0),logarithmic=c(mean(y),0),power=c(max(y),1),exponential=c(max(y),0),decay=c(min(y),span,1/xr),association=c(max(y),span,1/xr),michaelis=c(max(y),max(median(x),xr/10)),gaussian=c(min(y),span,x[which.max(y)],xr/5),fourpl=c(min(y),max(y),10^mean(range(log10(x))),if(cor(x,y)>=0)1 else -1));names(start)<-keys
+ start<-switch(method,linear=c(mean(y),0),origin=mean(y)/max(mean(x),1e-6),quadratic=c(mean(y),0,0),cubic=c(mean(y),0,0,0),logarithmic=c(mean(y),0),power=c(max(y),1),exponential=c(max(y),0),decay=c(min(y),span,1/xr),association=c(max(y),span,1/xr),michaelis=c(max(y),max(median(x),xr/10)),gaussian=c(min(y),span,x[which.max(y)],xr/5),fourpl=c(min(y),max(y),10^mean(range(log10(x[x>0]))),if(cor(x,y)>=0)1 else -1));names(start)<-keys
  data_start <- start
  # Seed from the established unconstrained engine when identifiable; a failed
  # unrestricted fit must not prevent a simpler constrained fit from being tried.
@@ -243,7 +261,7 @@ pc_constrained_fit <- function(n,method,group,options,spec_only=FALSE) {
    data_start[fixed] <- start[fixed]
    retry <- pmin(pmax(data_start, lower), upper)
  }
- predict_values<-function(x,p) {with(as.list(p),switch(method,linear=intercept+slope*x,origin=slope*x,quadratic=a+b*x+c*x^2,cubic=a+b*x+c*x^2+d*x^3,logarithmic=a+b*log(x),power=A*x^b,exponential=A*exp(k*x),decay=plateau+amplitude*exp(-rate*x),association=plateau-amplitude*exp(-rate*x),michaelis=Vmax*x/(Km+x),gaussian=baseline+amplitude*exp(-.5*((x-center)/sigma)^2),fourpl=bottom+(top-bottom)*plogis(hill*(log10(x)-log10(EC50)))))}
+ predict_values<-function(x,p) {with(as.list(p),switch(method,linear=intercept+slope*x,origin=slope*x,quadratic=a+b*x+c*x^2,cubic=a+b*x+c*x^2+d*x^3,logarithmic=a+b*log(x),power=A*x^b,exponential=A*exp(k*x),decay=plateau+amplitude*exp(-rate*x),association=plateau-amplitude*exp(-rate*x),michaelis=Vmax*x/(Km+x),gaussian=baseline+amplitude*exp(-.5*((x-center)/sigma)^2),fourpl=bottom+(top-bottom)*pc_dose_fraction(x,hill,log10(EC50))))}
  predict_curve<-function(x,...) {p<-start;p[free]<-unlist(list(...));predict_values(x,p)}
  if(spec_only)return(list(start=start,retry=retry,lower=lower,upper=upper,fixed=fixed,keys=keys,predict=predict_values,prep=prep,rules=rules))
  df<-nrow(a)-length(free);if(df<=0||length(unique(x))<max(2,length(free)))stop('Add more distinct X values to estimate the free parameters.')
@@ -254,15 +272,16 @@ pc_constrained_fit <- function(n,method,group,options,spec_only=FALSE) {
   fit <- pc_fit_with_retry(fit_model, start[free], retry[free], 'Constrained fit did not converge: ')
   estimates[free]<-coef(fit);cov<-tryCatch(vcov(fit),error=function(e)NULL)
   if(!is.null(cov)&&all(is.finite(cov))) {se[free]<-sqrt(diag(cov));ci_low[free]<-estimates[free]-qt(.975,df)*se[free];ci_high[free]<-estimates[free]+qt(.975,df)*se[free]}
-  at_bound<-free[abs(estimates[free]-lower[free])<=1e-6*pmax(1,abs(estimates[free]))|abs(estimates[free]-upper[free])<=1e-6*pmax(1,abs(estimates[free]))]
+  at_bound<-pc_bound_hits(estimates[free],lower[free],upper[free])
   se[at_bound]<-ci_low[at_bound]<-ci_high[at_bound]<-NA_real_
  }
+ if(method=='fourpl'&&any(x==0)&&abs(estimates['hill'])<1e-10)stop('A zero-dose control needs a nonzero Hill coefficient.')
  if(method=='fourpl'&&estimates['top']<=estimates['bottom'])stop('Top must exceed Bottom; revise the constraints.')
- predicted<-predict_values(x,estimates);grid<-if(method=='fourpl')10^seq(min(log10(x)),max(log10(x)),length.out=240)else seq(min(x),max(x),length.out=240)
+ predicted<-predict_values(x,estimates);grid<-if(method=='fourpl')pc_dose_grid(x)else seq(min(x),max(x),length.out=240)
  curve<-predict_values(grid,estimates);if(any(!is.finite(c(predicted,curve))))stop('Constraints produced nonfinite predictions.')
  residual<-y-predicted;r<-pc_result(n,original_method);r$n<-nrow(a)
  profile <- method %in% pc_nonlinear_methods() && !isFALSE(options$profile_ci)
- profile_ec50 <- profile && method == 'fourpl' && 'hill' %in% fixed && 'EC50' %in% free
+ profile_ec50 <- profile && method == 'fourpl' && 'hill' %in% fixed && 'EC50' %in% setdiff(free,at_bound)
  if (profile) {
    targets <- setdiff(free, c(at_bound, if (profile_ec50) 'EC50'))
    limits <- pc_profile_parameters(estimates,se,lower,upper,free,targets,
@@ -277,10 +296,11 @@ pc_constrained_fit <- function(n,method,group,options,spec_only=FALSE) {
    ci_high['EC50'] <- ci[2]
  }
  r$parameters<-data.frame(parameter=keys,estimate=as.numeric(estimates),se=as.numeric(se),ci_low=as.numeric(ci_low),ci_high=as.numeric(ci_high),constraint=ifelse(keys%in%fixed,'Fixed',ifelse(keys%in%names(rules),'Bounded','Free')))
+ r$parameters$constraint[keys%in%at_bound]<-'At bound'
  if (profile) r$parameters$ci_method <- ifelse(keys %in% free, 'Profile likelihood', NA_character_)
  r$curve<-data.frame(x=grid,fit=curve);r$diagnostics<-data.frame(x=x,observed=y,fitted=predicted,residual=residual,weight=a$.weight)
  if (length(rules$hill)) rules$hill <- pc_scale_hill_rule(rules$hill, 1 / log(10))
- r$metrics<-rbind(pc_metric('Series',group),pc_metric('Free / fixed parameters',paste(length(free),length(fixed),sep=' / ')),pc_metric('Residual degrees of freedom',df),pc_metric('SSE (original Y scale)',pc_fmt(sum(residual^2))),pc_metric('Weighted SSE',pc_fmt(sum(a$.weight*residual^2))),pc_metric('RMSE (original Y scale)',pc_fmt(sqrt(sum(residual^2)/df))),pc_metric('Parameter constraints',jsonlite::toJSON(rules,auto_unbox=TRUE)),pc_metric('Replicates / weighting',paste(prep$mode,prep$weighting,sep=' / ')))
+ r$metrics<-rbind(pc_metric('Series',group),pc_metric('Free / fixed parameters',paste(length(free),length(fixed),sep=' / ')),pc_metric('Residual degrees of freedom',df),pc_metric('SSE (original Y scale)',pc_fmt(sum(residual^2))),pc_metric('Weighted SSE',pc_fmt(sum(a$.weight*residual^2))),pc_metric('RMSE (original Y scale)',pc_fmt(sqrt(sum(residual^2)/df))),pc_metric('Parameter constraints',jsonlite::toJSON(rules,auto_unbox=TRUE,digits=17)),pc_metric('Replicates / weighting',paste(prep$mode,prep$weighting,sep=' / ')))
  r$notes<-c('Constrained least squares on the original Y scale. Fixed values are not estimated; their SE and confidence intervals are not reported. Degrees of freedom count only free parameters.',
    if(profile) pc_profile_note() else 'Local Wald intervals are conditional on fixed values.',
    'Intervals are omitted at active bounds. No confidence band or unconstrained slope P value is implied.',
@@ -327,7 +347,7 @@ pc_global_fit<-function(n,method,options) {
   fit <- pc_fit_with_retry(fit_model, start[free], retry[free], 'Global fit did not converge: ')
   estimates[free]<-coef(fit);cov<-tryCatch(vcov(fit),error=function(e)NULL)
   if(!is.null(cov)&&all(is.finite(cov))) {se[free]<-sqrt(diag(cov));ci_low[free]<-estimates[free]-qt(.975,df)*se[free];ci_high[free]<-estimates[free]+qt(.975,df)*se[free]}
-  active<-free[abs(estimates[free]-lower[free])<=1e-6*pmax(1,abs(estimates[free]))|abs(estimates[free]-upper[free])<=1e-6*pmax(1,abs(estimates[free]))];se[active]<-ci_low[active]<-ci_high[active]<-NA_real_
+  active<-pc_bound_hits(estimates[free],lower[free],upper[free]);se[active]<-ci_low[active]<-ci_high[active]<-NA_real_
  }
  profile <- method %in% pc_nonlinear_methods() && length(free) <= 12L && !isFALSE(options$profile_ci)
  if (profile) {
@@ -342,13 +362,15 @@ pc_global_fit<-function(n,method,options) {
  for(g in groups) {
   ix<-ids[g,];p<-estimates[ix];names(p)<-keys;a<-specs[[g]]$prep$data
   if(method%in%c('fourpl','threepl')&&p['top']<=p['bottom'])stop('Top must exceed Bottom in every series.')
-  grid<-if(method%in%c('fourpl','threepl'))10^seq(min(log10(a$x)),max(log10(a$x)),length.out=240)else seq(min(a$x),max(a$x),length.out=240)
+  grid<-if(method%in%c('fourpl','threepl'))pc_dose_grid(a$x)else seq(min(a$x),max(a$x),length.out=240)
   pred<-specs[[g]]$predict(a$x,p);curve<-specs[[g]]$predict(grid,p);if(any(!is.finite(c(pred,curve))))stop('Global fit produced nonfinite predictions.')
   parameters<-data.frame(series=g,parameter=keys,estimate=as.numeric(p),se=as.numeric(se[ix]),ci_low=as.numeric(ci_low[ix]),ci_high=as.numeric(ci_high[ix]),constraint=ifelse(fixed[ix],'Fixed',ifelse(keys%in%shared,'Shared','Local')))
+  parameters$constraint[ix%in%active]<-'At bound'
   if (profile) parameters$ci_method <- ifelse(fixed[ix], NA_character_, "Profile likelihood")
   r$parameters<-rbind(r$parameters,parameters)
   r$curve<-rbind(r$curve,data.frame(series=g,group=g,x=grid,fit=curve));r$diagnostics<-rbind(r$diagnostics,data.frame(series=g,x=a$x,observed=a$value,fitted=pred,residual=a$value-pred))
  }
+ r$diagnostics$weight<-weights
  residual<-data$value-evaluate(estimates)
  r$metrics<-rbind(pc_metric('Fit design','Global joint least squares'),pc_metric('Shared parameters',paste(shared,collapse=', ')),pc_metric('Joint free parameters',length(free)),pc_metric('Residual degrees of freedom',df),pc_metric('SSE (original Y scale)',pc_fmt(sum(residual^2))),pc_metric('Weighted SSE',pc_fmt(sum(weights*residual^2))),pc_metric('Joint residual SD',pc_fmt(sqrt(sum(weights*residual^2)/df))))
  r$fit_status<-data.frame(series=groups,status='Fitted',detail='Global fit; shared and local coefficients estimated jointly')
@@ -366,5 +388,5 @@ pc_rename_fit_groups<-function(s,old,new) {
   names_old<-names(rules[[method]]$groups)
   if(length(names_old)) {ix<-match(names_old,old);names_old[!is.na(ix)]<-new[ix[!is.na(ix)]];names(rules[[method]]$groups)<-names_old}
  }
- s$fit_constraints<-as.character(jsonlite::toJSON(rules,auto_unbox=TRUE));s
+ s$fit_constraints<-as.character(jsonlite::toJSON(rules,auto_unbox=TRUE,digits=17));s
 }

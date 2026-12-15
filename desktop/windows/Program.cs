@@ -81,6 +81,7 @@ internal sealed class StudyWindow : Form
     private readonly bool startsNewStudy;
     private readonly string logPath;
     private readonly string profile;
+    private readonly string recovery;
     private readonly object logLock = new();
     private readonly HashSet<CoreWebView2DownloadOperation> downloads = [];
     private OwnedProcess? engine;
@@ -88,7 +89,7 @@ internal sealed class StudyWindow : Form
     internal bool Ready, Dirty, HasDocument;
     internal string? ProjectPath;
     private string studyName = "Untitled Study";
-    private bool forceSaveAs, allowClose, savingToClose;
+    private bool forceSaveAs, allowClose, savingToClose, preserveRecovery;
     internal string? NextTestDestination;
     internal int EnginePid => engine?.Id ?? 0;
 
@@ -106,6 +107,7 @@ internal sealed class StudyWindow : Form
         Directory.CreateDirectory(Path.Combine(local, "logs"));
         logPath = Path.Combine(local, "logs", session + ".log");
         profile = Path.Combine(local, "WebView2", session);
+        recovery = Path.Combine(local, "Recovery", $"{Environment.ProcessId}-{session}.rdcraft");
         Controls.Add(Web); Controls.Add(loading);
         MainMenuStrip = BuildMenu(); Controls.Add(MainMenuStrip);
         Shown += async (_, _) => await StartAsync();
@@ -114,7 +116,11 @@ internal sealed class StudyWindow : Form
         {
             closing.Cancel();
             foreach (var download in downloads.ToArray()) { try { download.Cancel(); } catch { } }
+            bool cleanExit = !preserveRecovery && engine is { HasExited: false };
             Web.Dispose(); engine?.Dispose();
+            if (cleanExit && Program.TestFolder == null) {
+                try { File.Delete(recovery); File.Delete(recovery + ".prev"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            }
             if (Program.TestFolder != null) { try { File.Copy(logPath, Path.Combine(Program.TestFolder, "engine-" + session + ".log")); } catch { } }
             closing.Dispose();
             // Chromium can briefly retain profile handles after disposal.
@@ -154,7 +160,7 @@ internal sealed class StudyWindow : Form
         Item(help, "Check for Updates…", Keys.None, () => Command("check-updates"));
         Item(help, "Show engine log", Keys.None, () => Process.Start(new ProcessStartInfo("notepad.exe") { ArgumentList = { logPath }, UseShellExecute = false }));
         Item(help, "About RDataCraft", Keys.None, () => MessageBox.Show(this,
-            "RDataCraft v0.6.1\nScientific data analysis and publication-ready figures, powered by R.\n\nGPL-3.0. Third-party notices are included in the application folder.", "About RDataCraft", MessageBoxButtons.OK, MessageBoxIcon.Information));
+            "RDataCraft v0.7\nScientific data analysis and publication-ready figures, powered by R.\n\nGPL-3.0. Third-party notices are included in the application folder.", "About RDataCraft", MessageBoxButtons.OK, MessageBoxIcon.Information));
         return bar;
     }
 
@@ -187,6 +193,7 @@ internal sealed class StudyWindow : Form
             start.Environment["R_LIBS_SITE"] = ""; start.Environment["R_LIBS"] = "";
             start.Environment["RDATACRAFT_RUNTIME"] = runtime;
             start.Environment["RDATACRAFT_DESKTOP"] = "1";
+            start.Environment["RDATACRAFT_RECOVERY_FILE"] = Program.TestFolder == null ? recovery : "";
             start.Environment["RDATACRAFT_NATIVE_HOST"] = "windows";
             start.Environment["RDATACRAFT_PORTABLE"] = "1"; // Use the shared R assistant transport.
             start.Environment["RDATACRAFT_PARENT_PID"] = Environment.ProcessId.ToString();
@@ -227,7 +234,17 @@ internal sealed class StudyWindow : Form
             core.NewWindowRequested += (_, e) => { e.Handled = true; if (e.IsUserInitiated) External(e.Uri); };
             core.WebMessageReceived += OnMessage;
             core.DownloadStarting += OnDownload;
-            core.ProcessFailed += (_, _) => { Log("The embedded web view stopped."); loading.Text = "The application view stopped. Close and reopen this window."; loading.Show(); };
+            core.ProcessFailed += (_, e) =>
+            {
+                if (e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.BrowserProcessExited
+                    or CoreWebView2ProcessFailedKind.RenderProcessExited)) return;
+                // A renderer failure can leave R alive but unable to save.
+                preserveRecovery = true;
+                savingToClose = false;
+                Log("The embedded web view stopped.");
+                loading.Text = "The application view stopped. Restart RDataCraft to check for an unsaved study on the welcome screen.";
+                loading.Show();
+            };
             string origin = JsonSerializer.Serialize(endpoint.GetLeftPart(UriPartial.Authority));
             await core.AddScriptToExecuteOnDocumentCreatedAsync($"if(window===window.top&&location.origin==={origin}){{window.webkit={{messageHandlers:{{rdatacraft:{{postMessage:body=>window.chrome.webview.postMessage(body)}}}}}};}}");
             core.Navigate(endpoint.AbsoluteUri);
@@ -387,7 +404,7 @@ internal sealed class StudyWindow : Form
 
     internal bool ConfirmClose(DialogResult? testChoice = null)
     {
-        if (!Dirty) return true;
+        if (!Dirty || preserveRecovery) return true;
         DialogResult choice = testChoice ?? MessageBox.Show(this, $"Save changes to {studyName} before closing?", "RDataCraft", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
         if (choice == DialogResult.Cancel) return false;
         if (choice == DialogResult.No) return true;

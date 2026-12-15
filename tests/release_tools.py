@@ -218,6 +218,38 @@ import publish_release
 import os
 import release_plan
 
+# Exercise the actual CLI boundary, including UTF-8 draft updates and an interrupted upload.
+def request_body(command):
+    path = Path(command[command.index('--input') + 1])
+    assert command[command.index('--method') + 1] == 'PATCH'
+    return path.read_bytes()
+with patch.object(publish_release.subprocess, 'check_output', side_effect=request_body):
+    body = dict(body="New in v" + version + " \u2192 curves\n" * 1200, draft=True)
+    check(publish_release.api('repos/example/releases/7', body) == body,
+          'release API sends the entire Unicode draft body from a seekable file')
+
+with tempfile.TemporaryDirectory() as temporary:
+    file = Path(temporary) / 'installer.dmg'
+    file.write_bytes(b'example')
+    good = dict(name=file.name, state='uploaded', size=7, digest='sha256:'+release_assets.digest(file))
+    draft = dict(tag_name='v'+version, target_commitish='a'*40, draft=True, assets=[])
+    send = lambda: publish_release.upload_files('example/RDataCraft', 'v'+version, 'a'*40, 'draft', [file])
+    transient = subprocess.CompletedProcess([], 1, '', 'HTTP 502')
+    with patch.object(publish_release, 'api', side_effect=[draft, dict(draft, assets=[good])]), \
+         patch.object(publish_release.time, 'sleep'), patch.object(publish_release.subprocess, 'run', return_value=transient) as upload:
+        send()
+        check(upload.call_count == 1, 'a completed upload survives a dropped acknowledgement without replacement')
+    partial = dict(draft, assets=[dict(good, state='starter', size=0, digest=None)])
+    with patch.object(publish_release, 'api', side_effect=[draft, partial]), \
+         patch.object(publish_release.time, 'sleep'), patch.object(publish_release.subprocess, 'run', side_effect=[transient, subprocess.CompletedProcess([], 0)]) as upload:
+        send()
+        check(upload.call_count == 2 and '--clobber' not in upload.call_args_list[0].args[0] and '--clobber' in upload.call_args.args[0],
+              'only a partial draft upload is replaced after a transient failure')
+    with patch.object(publish_release, 'api', return_value=dict(draft, draft=False)), patch.object(publish_release.subprocess, 'run') as upload:
+        try: send()
+        except ValueError: check(not upload.called, 'published assets cannot be modified during upload')
+        else: raise AssertionError('Uploaded to a published release')
+
 # Exercise a real Git history: Ubuntu-only source changes may preserve tested
 # platforms, but shared code or their actual build steps must force a new build.
 with tempfile.TemporaryDirectory() as temporary:
@@ -379,7 +411,7 @@ with tempfile.TemporaryDirectory() as temporary:
         def publication_fixture(publish, problem=None, existing=False, fixture_env=None):
             active_env = fixture_env or env
             state = dict(published=False, tag=False, assets_checked=False)
-            release = dict(id=7, tag_name='v'+version, target_commitish=active_env['GITHUB_SHA'], draft=True)
+            release = dict(id=7, tag_name='v'+version, target_commitish=active_env['GITHUB_SHA'], draft=True, assets=[])
             original_open = Path.open
             def windows_text_open(path, mode='r', *args, **kwargs):
                 # Reproduce both a Windows legacy locale and CRLF translation.

@@ -1,7 +1,13 @@
 <!doctype html>
 <html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <title>RDataCraft help</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <style>body{font:16px/1.7 system-ui,sans-serif;color:#25332d;background:#fafcfb;max-width:900px;margin:40px auto;padding:0 24px}a{color:#247763}h1,h2,h3{line-height:1.3}section{border-top:1px solid #d4dfda;margin-top:32px;padding-top:20px}li{margin-bottom:8px}pre,code{overflow-wrap:anywhere}.inline-note{border-left:4px solid #247763;padding:12px;background:#eff5f1}</style>
+</head>
   <body>
-    <h1>RDataCraft help · v0.6.1</h1>
+    <h1>RDataCraft help · v0.7</h1>
     <p>Offline instructions for data entry, analysis and figures. In the app, Help provides search and access to the teaching examples.</p>
     <nav>
       <ul>
@@ -16,6 +22,9 @@
         </li>
         <li>
           <a href="#regression">Regression &amp; curve fitting</a>
+        </li>
+        <li>
+          <a href="#tools">Analysis tools &amp; reproducible exports</a>
         </li>
         <li>
           <a href="#power">Power &amp; sample-size planning</a>
@@ -54,7 +63,7 @@
     </nav>
     <section id="start">
       <h3>Getting started</h3>
-      <p>Start with Create… → Data table, choose the table type, then paste measurements directly into the grid. Each study holds data tables, linked graph views, analyses and a figure layout.</p>
+      <p>After a crash, check the welcome screen for local recovery snapshots. Open a recovered copy and save it under a new name. The latest seconds of editing may be absent. Recovery is separate for each desktop window. Start with Create… → Data table, choose the table type, then paste measurements directly into the grid. Each study holds data tables, linked graph views, analyses and a figure layout.</p>
       <ol>
         <li>Name the study by clicking its title. Click a data table name in the navigator to rename it.</li>
         <li>Enter observations in Data table. Choose Analyze and select a method appropriate for your experimental design.</li>
@@ -66,7 +75,7 @@
     </section>
     <section id="tables">
       <h3>Paste data &amp; choose a table type</h3>
-      <p>Select the top-left destination cell and paste with Command-V on Mac or Ctrl-V on Windows. The grid expands within its 10,000-row / 50-column limit. Use the paste-with-headers option when the first copied row contains column names; otherwise paste measurements only. Undo reverses the paste. Click a column header to rename it.</p>
+      <p>Select the top-left destination cell and paste with Command-V on Mac or Ctrl-V on Windows and Ubuntu. The grid expands within its 10,000-row / 50-column limit. Use the paste-with-headers option when the first copied row contains column names; otherwise paste measurements only. Undo reverses the paste. Click a column header to rename it.</p>
       <ul>
         <li>Column: one group per column. For paired data, the same subject occupies the same row across columns.</li>
         <li>XY: numeric X first, followed by Y series. Set the number of Y replicates when creating the table; replicate subcolumns belong to their series.</li>
@@ -79,7 +88,7 @@
     </section>
     <section id="analysis">
       <h3>Choose an analysis &amp; interpret P values</h3>
-      <p>Choose the scientific question and experimental unit before selecting a test. Two independent groups can use Welch’s t test; matched subjects require a paired method. Ordinary one-way or two-way ANOVA assumes independent observations. Repeated-measures ANOVA and mixed-effects designs require a suitable Advanced R script.</p>
+      <p>Choose the scientific question and experimental unit before selecting a test. Two independent groups can use Welch’s t test; matched subjects require a paired method. Ordinary one-way or two-way ANOVA assumes independent observations. For complete matched rows in a column table, choose one-way repeated-measures ANOVA. For longitudinal data, choose More analyses → Longitudinal mixed-effects model on an XY table with subject subcolumns or a Multiple variables table with subject IDs. Use Advanced R for other designs.</p>
       <p>Inspect sample counts, effect estimates, confidence intervals, warnings and residuals alongside P values. A small P value does not measure effect size or establish the suitability of the model. Follow-up comparisons must account for multiplicity.</p>
       <p>Graph formatting offers numeric P labels or significance stars. Numeric labels use four significant digits; values below 0.000001 display as P &lt; 10⁻⁶. Stars use * for P ≤ 0.05, ** for P ≤ 0.01, *** for P ≤ 0.001 and **** for P ≤ 0.0001; ns indicates larger P values. Display choices do not change stored statistics. The comparison-P checkbox and label-format control appear only when the current analysis has comparison P values. A regression slope P value in Analysis is not a between-group comparison annotation.</p>
       <p>Use Examples &amp; analysis guide for a worked example and its assumptions.</p>
@@ -91,10 +100,10 @@
       <p>Three-parameter dose-response (Hill=1) fixes the Hill coefficient at +1 for an increasing curve. It gives the same fit as the four-parameter model with the Hill coefficient fixed at 1. Bottom, Top and EC50 remain adjustable. EC50 uses the original X scale. For decreasing curves, use the four-parameter model and a negative Hill coefficient.</p>
       <p>Nonlinear regression uses 95% profile-likelihood intervals. The app refits the other free parameters using the same weights and constraints and reports a limit only when it finds the confidence threshold. Shared nonlinear fits use the same method up to 12 free parameters and use Wald intervals for larger fits. Ordinary linear, polynomial and logarithmic regression use t intervals.</p>
       <p>Use an XY table, then choose a regression method in Analyze. Inspect the model equation and choose how replicates enter the fit. Fitting all observations and fitting means answer different weighting questions; do not treat repeated measurements as independent replicates.</p>
-      <p>To fit several Y series, set Fit series to All Y series in Analysis, or use Fit every Y series independently under Figure settings → XY lines &amp; fitted curves. Independent fits estimate each group separately. Choose Shared / global fit as a separate Fitting design when selected coefficients should have one common estimated value across groups. Mean/error and shaded-band graphs can show the same fitted curves as scatter plots. Choose No connecting lines to hide point-to-point connections while retaining fitted curves. Show fitted curves is under Figure settings → XY lines &amp; fitted curves: clear it to hide the curves and fitted bands without changing the analysis. Show fitted mean 95% CI controls bands separately. Error bars summarize observations at each X; a fitted confidence band describes uncertainty in the model mean.</p>
-      <p>Review convergence, parameter intervals and a residuals view before interpreting a curve. A four-parameter dose-response fit needs positive concentrations and adequate coverage of both plateaus. Poorly identified parameters can be misleading even when a curve looks smooth.</p>
+      <p>To fit several Y series, set Fit series to All Y series in Analysis, or use Fit every Y series under Figure settings → XY lines &amp; fitted curves. Independent fits estimate each group separately. Choose Shared / global fit as a separate Fitting design when selected coefficients should have one common estimated value across groups. Mean/error and shaded-band graphs can show the same fitted curves as scatter plots. Choose No connecting lines to hide point-to-point connections while retaining fitted curves. Show fitted curves is under Figure settings → XY lines &amp; fitted curves: clear it to hide the curves and fitted bands without changing the analysis. Show fitted mean 95% CI controls bands separately. Error bars summarize observations at each X; a fitted confidence band describes uncertainty in the model mean.</p>
+      <p>Review convergence, parameter intervals and a residuals view before interpreting a curve. Enter nonnegative concentrations on the original X scale. Zero-dose controls enter the fit at the appropriate plateau. Switch to linear X to display them. Check whether observations cover both plateaus. Poorly identified parameters can be misleading even when a curve looks smooth.</p>
       <p>For comparisons at individual X values, open Graph → Figure settings → X-value comparisons and enable Calculate comparison P values at each X. Select two Y series. Independent two-sided Welch tests use the original observations at matching X values, with at least two replicates per group. Holm correction is the default; the family includes every selected X value, including unavailable tests. Bonferroni and explicitly unadjusted results are also available. Missing or constant-data tests receive no invented P value.</p>
-      <p>Appearance → Show comparison P values controls the labels; P-value labels chooses numeric P values or significance stars. Only significant X values are labeled by default, using corrected P ≤ 0.05. Turn that option off to include nonsignificant labels. Comparisons &amp; model details and Time-point CSV contain every X value, raw and corrected P values, sample sizes, mean differences and individual 95% intervals. These tests do not compare fitted curves or model treatment-by-time interactions. Matched/paired tests and longitudinal models require an appropriate Advanced R workflow. Studies with this option enabled require v0.41 or later.</p>
+      <p>Appearance → Show comparison P values controls the labels; P-value labels chooses numeric P values or significance stars. Only significant X values are labeled by default, using corrected P ≤ 0.05. Turn that option off to include nonsignificant labels. Comparisons &amp; model details and Time-point CSV contain every X value, raw and corrected P values, sample sizes, mean differences and individual 95% intervals. These tests do not compare fitted curves or model treatment-by-time interactions. Select Matched to compare complete pairs at each X by row and replicate number. Verify that each pair comes from the same experimental unit. Paired X comparisons require v0.7.</p>
       <p>
         <a href="https://stat.ethz.ch/R-manual/R-devel/library/stats/html/t.test.html" target="_blank">R t.test reference</a>
          ·
@@ -102,6 +111,18 @@
       </p>
       <p>XY tables also offer Pearson and Spearman correlation, descriptive statistics and area under the curve. Correlation tests association; a regression models Y versus X. Treatment comparisons across time or X must account for independent experimental units, matching and repeated measurements; use a suitable reviewed model in Advanced R.</p>
       <p>For a formula, model family or dependency outside the presets, use Advanced R analysis and return coefficients, diagnostics and a figure. The app does not automatically establish that a selected model is scientifically appropriate.</p>
+    </section>
+    <section id="tools">
+      <h3>Analysis tools &amp; reproducible exports</h3>
+      <p>Analysis → Check analysis reviews your fit and displays a Methods draft locally. The assistant offers Explain my results, Check my analysis, Compare models and Draft Methods under Context &amp; quick prompts. Sharing values sends your active inputs and calculated results to the selected provider.</p>
+      <p>Analysis → More analyses runs supplementary calculations without changing the selected model. Run a comparison before asking AI to interpret it. Its output is temporary. Export the ZIP to keep the settings, numerical output and script.</p>
+      <p>The curve F tests compare fresh equal-weight fits. They omit existing user constraints. Compare an increasing free-Hill model against Hill = 1, or select parameters to share across all series. In both cases the full model has more free parameters. Confirm independent, normal errors with constant variance.</p>
+      <p>For a residual bootstrap, use equal weights and individual Y values. Each refit uses the current constraints and resamples centered residuals within series. If a refit reaches a bound, the calculation stops to avoid selectively dropping extreme draws. Review the constraints before retrying. Increase draws for more stable percentile limits. Use an integer seed to reproduce the draws.</p>
+      <p>To estimate concentrations, fit a dose-response curve and enter one unknown response per line. Review the calibration range before using an estimate. Inverse estimates outside that range are extrapolations.</p>
+      <p>Review possible outliers inspects group values or individual XY residuals using 1.5 × IQR fences. Confirm only independently justified exclusions. Create reviewed worksheet writes a copy and preserves the original.</p>
+      <p>For a longitudinal model, use Multiple variables with subject ID, treatment, numeric time and response columns. Each subject must stay in one treatment. Alternatively use XY with a distinct subject in each replicate subcolumn and one row per time. Use the same subject order throughout. Review the treatment × time test for changes in group differences over time.</p>
+      <p>Export reproducible R analysis includes the active input, model and display settings, R code, versions, results and figure. In Advanced R, first choose a saved analysis. Inspect the code and data before sharing or running it. See README.txt inside the ZIP for replay instructions.</p>
+      <p>Nonlinear and shared fits run in the background. Stop fit cancels a calculation. Changing data or model settings starts a new fit. Graph colors and fonts do not require a new fit.</p>
     </section>
     <section id="power">
       <h3>Power &amp; sample-size planning</h3>
@@ -129,7 +150,7 @@
     <section id="figures">
       <h3>Edit graphs, figure size &amp; vector export</h3>
       <p>Click a graph title or axis label to edit its text. Click or double-click an axis or data series to open the corresponding formatting controls; the format toolbar provides the same options. Each linked view keeps its own settings. Delete unwanted views from the navigator after reviewing the confirmation.</p>
-      <p>New figures start at 3 × 3 inches with 7-point text and 200% screen zoom. Width and height control the exported canvas; zoom and Fit window change only its screen display. Physical screen inches depend on monitor scaling. Existing saved figure dimensions remain in effect.</p>
+      <p>New figures start at 3 × 3 inches with 7-point text and 200% screen zoom. Opening AI temporarily fits a large figure into the available space. Closing AI restores your previous zoom unless you selected another zoom while it was open. Width and height control the exported canvas; zoom and Fit window change only its screen display. Physical screen inches depend on monitor scaling. Existing saved figure dimensions remain in effect.</p>
       <p>Export SVG or PDF for editable vector artwork. The desktop apps provide Copy vector in PDF/SVG formats. Clipboard support depends on the receiving application; use SVG or PDF file export when direct paste is unavailable. Fonts must be available in the receiving application.</p>
       <p>Figure layout arranges linked graph views into panels. Moving or resizing a panel changes the layout without changing source observations.</p>
     </section>
@@ -167,10 +188,10 @@
     </section>
     <section id="assistant">
       <h3>AI Assistant &amp; data privacy</h3>
-      <p>The assistant’s local tools work without a model. Open AI → Accounts and Models to connect your own ChatGPT account or an OpenAI, Claude, Gemini or compatible API service. Codex is not required. ChatGPT plan access depends on account eligibility and consent. Send shares your message, column names, graph settings and recent conversation. Table values and computed results are included only when Include active table values and calculated results is checked. Review your data-sharing requirements before sending.</p>
-      <p>Configure connections through AI → Accounts and Models…. Figure settings and AI Assistant remain visible side by side, with independent toolbar controls.</p>
-      <p>Conversation, the message composer and Operations &amp; results scroll independently. Cmd/Ctrl+Enter sends the current message. Opening another study clears the conversation, stops pending replies and turns table-value sharing off. Ask AI for help in Advanced R opens a draft message; review and Send explicitly.</p>
-      <p>A model response is a proposal. Review the preview before applying supported changes to a new table copy. Advanced R proposals open as drafts; only Run reviewed script executes code. Missing packages require a separate Approve &amp; install action.</p>
+      <p>The assistant’s local tools work without a model. Open AI → Accounts and Models to connect your own ChatGPT account or an OpenAI, Claude, Gemini or compatible API service. Codex is not required. ChatGPT plan access depends on account eligibility and consent. Send shares your message, column names, graph settings and recent conversation. Table values and computed results are included only when Include table values and results is checked. Review your data-sharing requirements before sending.</p>
+      <p>Figure settings and AI Assistant have independent toolbar controls. On wide screens they sit side by side. On narrow screens choose Settings ↓ to reach the controls below the plot.</p>
+      <p>Conversation, the message composer and Operations &amp; results scroll independently. Cmd/Ctrl+Enter sends the current message. Switching accounts, providers or models starts a new conversation. Opening another study clears the conversation, stops pending replies and turns table-value sharing off. Ask AI for help in Advanced R opens a draft message; review and Send explicitly.</p>
+      <p>A model response is a proposal. Review the preview before applying supported changes to a new table copy. Advanced R proposals open as drafts; only Run reviewed script executes code. On Mac and Windows, missing packages require a separate Approve &amp; install action. Ubuntu supports the available packages only.</p>
       <p>Custom R and downloaded packages run with your account permissions. Process separation handles ordinary errors and Stop/time limits; it is not an operating-system security sandbox. Review code and its scientific assumptions before execution.</p>
       <p>Choose a model in Accounts and Models and use Test connection without sharing study data. API services use your own key and may charge separately from website subscriptions. Saved connections are local to RDataCraft and excluded from projects. Disconnect for now retains them; Forget saved API connection removes the saved API key. Sign out selected account removes its ChatGPT session and attempts remote revocation. Offline graph and statistical workflows remain available.</p>
     </section>
@@ -181,14 +202,14 @@
     </section>
     <section id="saving">
       <h3>Save, reopen &amp; work in several windows</h3>
-      <p>Save a .rdcraft study to preserve tables, settings, linked views, layouts, imported-file reports and saved Advanced R records. Older .rdatacraft studies remain compatible. Save preserves an opened file’s existing name; Save As defaults to .rdcraft. Keep a separate backup before major edits. New study opens a separate desktop window on Mac and Windows, with its own analysis engine. The optional browser interface opens a separate workspace.</p>
+      <p>Save a .rdcraft study to preserve tables, settings, linked views, layouts, imported-file reports and saved Advanced R records. Older .rdatacraft studies remain compatible. Save preserves an opened file’s existing name; Save As defaults to .rdcraft. Keep a separate backup before major edits. New study opens a separate desktop window on Mac, Windows and Ubuntu, with its own analysis engine. The optional browser interface opens a separate workspace.</p>
       <p>The desktop apps use native Open and Save dialogs. Save updates the current study; Save as creates another file. Closing an edited window offers Save, Don’t save or Cancel. In the optional browser interface, Save uses browser downloads; check the filename and location.</p>
       <p>Advanced R results retain an input snapshot, code and package versions. Opening a study or loading a saved script never executes it. Use the saved snapshot to reproduce a run, or select the active table to run on current observations.</p>
       <p>SVG/PDF/PNG exports contain the figure. CSV exports contain a table. These exports do not replace saving the complete study.</p>
     </section>
     <section id="troubleshooting">
       <h3>Troubleshooting &amp; platform limits</h3>
-      <p>Use the installer matching your computer: Intel Mac, Apple Silicon Mac or Windows x64. R and the required packages are bundled. Mac and Windows editions open in dedicated desktop windows. The Windows installer includes the Microsoft WebView2 component used to display the interface; it does not open an external browser.</p>
+      <p>Use the installer matching your computer. Mac and Windows editions bundle R and required packages. Ubuntu 24.04 amd64 uses the system R and includes app packages. Check signing information on the release page before installing updates. All desktop editions open in dedicated windows. The Windows installer includes the Microsoft WebView2 component used to display the interface; it does not open an external browser.</p>
       <p>If startup fails, Help → Show engine log opens the current window’s log. Each desktop window starts and stops its own local R engine. Close and reopen an affected window after saving available work.</p>
       <p>Before reporting a problem, note the app version, operating system, action taken and full error. Prefer a small synthetic example. Review logs and studies for private observations or personal paths before sharing them publicly.</p>
       <p>Development builds are not Apple-notarized or Windows code-signed. Platform validation and release status are documented with the download.</p>

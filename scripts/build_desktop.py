@@ -13,7 +13,7 @@ from runtime_inventory import write_notices
 from build_ai import build as build_ai
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = "0.6.1"
+VERSION = "0.7"
 
 
 def run(*args):
@@ -63,7 +63,9 @@ def main():
     deployment = "14.0" if args.arch == "arm64" and "arm64" in arches else "13.0"
     if args.arch not in arches and not (args.allow_rosetta and args.arch=='arm64' and 'x86_64' in arches):
         raise SystemExit(f'R architecture {arches} does not match host {args.arch}. Use bootstrap.py --arch {args.arch} --runtime-root runtime-{args.arch}.')
-    required = ["R/updates.R", "scripts/check_updates.R", "R/r_packages.R", "R/r_packages_server.R", "scripts/r_packages_worker.R", "R/advanced_r.R", "R/advanced_r_server.R", "scripts/advanced_r_worker.R", "examples/Advanced R teaching example.rdatacraft", "R/prism_xml.R", "R/prism_convert.R", "R/portable_ai.R", "R/tutorials.R", "R/prism_archive.R", "desktop/RDataCraft.swift", "R/pca.R", "R/assistant.R", "R/assistant_server.R", "www/assistant.js", "desktop/PrismXML.swift", "desktop/PrismDecode.swift",
+    required = ["R/background.R", "R/analysis_tools.R", "R/analysis_tools_server.R", "R/recovery.R",
+                "scripts/analysis_worker.R", "R/reproduction.R", "R/export_bundle.R", "scripts/reproduce.R",
+                "R/updates.R", "scripts/check_updates.R", "R/r_packages.R", "R/r_packages_server.R", "scripts/r_packages_worker.R", "R/advanced_r.R", "R/advanced_r_server.R", "scripts/advanced_r_worker.R", "examples/Advanced R teaching example.rdatacraft", "R/prism_xml.R", "R/prism_convert.R", "R/portable_ai.R", "R/tutorials.R", "R/prism_archive.R", "desktop/RDataCraft.swift", "R/pca.R", "R/assistant.R", "R/assistant_server.R", "www/assistant.js", "desktop/PrismXML.swift", "desktop/PrismDecode.swift",
                 "www/rdatacraft.css", "www/craft.css", "examples/xy.csv", "examples/dose-response.csv",
                 "examples/Prism workflow improvements.rdatacraft", "examples/Figure studio.rdatacraft",
                 "R/graph_options.R", "R/layout_editor.R", "www/layout-editor.js"]

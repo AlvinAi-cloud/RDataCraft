@@ -24,7 +24,7 @@ Each New study opens another window with its own R engine. Closing an edited stu
 
 For source development, install official x64 R and the .NET 10 SDK, then run `Rscript --vanilla scripts/install.R`. The CMD launcher uses the native executable when packaged. Without it, the source launcher retains the optional local browser workflow. PowerShell execution follows the user's normal execution policy; the launcher does not bypass it.
 
-Double-click **Validate RDataCraft.cmd** to run the R regression suites with the bundled Windows engine, without installing Python or Node. It uses synthetic fixtures and writes logs plus `artifacts/validation-native-0.6.json`; it does not open or change user studies. This utility requires a Windows run to provide Windows execution evidence. The Python runner adds the JavaScript checks when Node is available.
+Double-click **Validate RDataCraft.cmd** to run the R regression suites with the bundled Windows engine, without installing Python or Node. It uses synthetic fixtures and writes logs plus `artifacts/validation-native-0.7.json`; it does not open or change user studies. This utility requires a Windows run to provide Windows execution evidence. The Python runner adds the JavaScript checks when Node is available.
 
 Build the portable bundle on Windows after installing matching dependencies:
 
@@ -34,11 +34,11 @@ python scripts/build_windows.py
 python scripts/package_portable.py --native-host artifacts/windows-host
 ```
 
-The assistant's offline tools run on all three targets. The connected assistant uses the bundled native AI service. Users can sign in with an eligible ChatGPT account or connect an OpenAI, Claude, Gemini or compatible/local API service through AI → Accounts and Models. No Codex installation is required. Credentials stay in the local app profile outside studies; model requests have no shell or computer-control tools. Model plans still pass the same local validators and require Apply to new table copy. Both desktop hosts expose PDF/SVG clipboard data. Direct paste depends on the receiving application; SVG/PDF/PNG file exports are also available.
+The assistant’s offline tools run on all four targets. The connected assistant uses the bundled native AI service. Users can sign in with an eligible ChatGPT account or connect an OpenAI, Claude, Gemini or compatible/local API service through AI → Accounts and Models. No Codex installation is required. Credentials stay in the local app profile outside studies; model requests have no shell or computer-control tools. Model plans still pass the same local validators and require Apply to new table copy. Mac and Windows expose PDF/SVG clipboard data. Ubuntu supports vector export to files. Direct paste depends on the receiving application; SVG/PDF/PNG file exports are also available.
 
 ## Verification and delivery
 
-`.github/workflows/platform-builds.yml` defines separate Apple Silicon, Intel and Windows build/test jobs. Each job installs native packages, runs the complete numerical/workflow suite and packages its own artifact. It is a build recipe until it has actually run; a workflow file alone does not certify Windows or Intel hardware. Check the accompanying examination report for the platforms actually exercised in this session. Public distribution would additionally require Apple notarization and Windows code signing, which are not performed without the developer's signing credentials.
+`.github/workflows/platform-builds.yml` defines separate Apple Silicon, Intel Mac, Windows and Ubuntu build and test jobs. Each job installs native packages, runs numerical and application checks and produces a platform-specific installer. See the validation report and SHA-256 checksums attached to the release for the tested builds. Mac apps use ad-hoc signatures and lack notarization. The Windows installer is unsigned.
 
 Windows packages contain an x64 GUI executable and bundled Windows R. The host can be cross-compiled, but its embedded-window tests must run on Windows. Windows ARM is not included in the verified target set.
 

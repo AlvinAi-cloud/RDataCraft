@@ -11,21 +11,28 @@ The Ubuntu `.deb` installs its compatible R 4.3 engine through Ubuntu’s packag
 manager and includes the app’s R package library; no manual R setup is needed.
 Scientific calculations run locally.
 
+**RDataCraft v0.7** adds background fitting, study recovery, model checks,
+curve comparisons, mixed-effects analysis, reviewed outlier flags, interpolation
+and bootstrap intervals. **Export reproducible R analysis** saves the input,
+R code, settings, versions and outputs together. Review the data before sharing.
+Use **Setup**, **Results**, **Summary** and **Details** to navigate the Analysis page.
+Studies with matched comparisons at individual X values require v0.7 or later.
+
 Analysis → Parameter constraints supports fixed values, bounds and
 group-specific overrides. Choose independent fits or joint shared/global fitting
 while keeping curves together on one graph. A three-parameter dose-response model
-fixes the Hill coefficient at +1. In v0.6.1, constraints and results use the
+fixes the Hill coefficient at +1. In v0.7, constraints and results use the
 same standard Hill coefficient, and fixed-Hill fits can retry from the measured
-dose range. The AI Assistant reliably delivers large
-requests, recovers from timeouts and avoids repeated account-status messages.
+dose range. The AI Assistant handles large requests, recovers from timeouts
+and starts a fresh conversation when the account, provider or model changes.
 Constraint dialogs and AI panels adapt to smaller windows.
 
 The optional AI Assistant connects to your own ChatGPT account, OpenAI, Claude,
 Gemini or an OpenAI-compatible service. Configure it through **AI → Accounts and
 Models…**. The assistant points to this menu when disconnected. It keeps the
 conversation, composer and reviewed operations in separate scrolling areas.
-Figure settings and AI tile side by side; each panel can be shown or hidden
-independently. No AI draft executes automatically, and package installation on
+Toggle Figure settings and AI independently. They sit side by side in wide
+windows. On smaller screens, **Settings ↓** takes you below the graph. No AI draft executes automatically, and package installation on
 Mac/Windows still requires explicit approval. Ubuntu supports reviewed R scripts
 with the included/available packages; in-app installation of additional packages
 currently requires a Mac or Windows edition. Use SVG/PDF export for vector transfer
@@ -104,23 +111,25 @@ are retained. See [WORKFLOWS.md](WORKFLOWS.md) for the workflow reference.
   ANOVA and supported nonparametric comparisons.
 - **XY:** numeric X and Y series with optional replicate subcolumns; correlation,
   regression and supported nonlinear / concentration-response models; optional
-  independent two-series comparisons at each X value.
+  independent or paired comparisons at each X value. The longitudinal model
+  supports multiple subjects followed within each treatment group.
 - **Grouped:** two factor labels with replicate measurements and ordinary
-  two-way ANOVA. Repeated-measures and mixed-effects designs require an
-  appropriate custom analysis.
+  two-way ANOVA. For a subject-level random intercept, use XY replicate
+  subcolumns or a Multiple variables table with a subject identifier.
 - **Contingency:** observed integer counts and supported categorical tests.
 - **Survival:** time, event/censoring status and group; Kaplan–Meier and log-rank.
 - **Multiple variables:** measurements plus sample/group metadata; distributions
-  and PCA with explicit variable, scaling and missing-value choices.
+  and PCA with explicit variable, scaling and missing-value choices. Longitudinal
+  models take subject, group, time and response columns.
 
 Blank measurements are missing values; a measured zero must be entered as 0.
-The preview supports up to 10,000 rows and 50 columns per table. Check experimental
+RDataCraft supports up to 10,000 rows and 50 columns per table. Check experimental
 units, pairing, exclusions and model assumptions before interpreting an analysis.
 
 New figures default to **3 × 3 inches, 7-point text and 200% display**. Screen zoom
 and Fit window do not change export dimensions. Existing saved figure settings
 are retained. Titles and axis labels are editable in the graph; axis and series
-formatting are available through direct interaction and the toolbar. The desktop
+formatting are available through direct interaction and the toolbar. The Mac and Windows
 apps also supply a PDF/SVG vector clipboard. Clipboard support varies by receiving
 application; SVG/PDF file export is the reliable fallback. Test editing and fonts
 in your destination design application.
@@ -137,9 +146,8 @@ no P value and remain in the correction family. Label significant X values only,
 or include nonsignificant labels. Full results, individual 95% difference intervals
 and raw/adjusted P values are available in **Comparisons & model details** and
 **Time-point CSV**. These tests do not compare fitted curves or model a
-treatment-by-time interaction. Paired and longitudinal designs require an
-appropriate Advanced R analysis. Studies using these comparisons or the new
-palettes should be opened with v0.41 or later.
+treatment-by-time interaction. Select **Matched** for two-sided paired tests by row and replicate number. Open paired studies with v0.7 or later.
+For longitudinal data use **Analysis → More analyses** and identify repeated measurements by subject.
 
 Use **Figure settings → XY lines & fitted curves** to hide observation connections
 or fitted curves independently. New studies save as `.rdcraft`; existing
@@ -204,7 +212,7 @@ Review code before running it. See the in-app Advanced R guide and
 
 The connected assistant sends your message, column names, graph settings and
 recent conversation to your selected model service. Table values and computed results are
-included only when **Include active table values and calculated results** is checked.
+included only when **Include table values and results** is checked.
 Local assistant tools and the main analysis workflows work offline. Model changes
 require review; Advanced R proposals remain drafts until explicitly run.
 
@@ -249,7 +257,7 @@ sources when dependencies change. Architecture checks reject mismatched runtimes
 See [PLATFORM_SUPPORT.md](PLATFORM_SUPPORT.md) for build flags and platform limits.
 
 A push to the single `main` branch runs the pinned GitHub Actions workflow. It
-builds Intel Mac, Apple Silicon and Windows installers on matching runners, runs
+builds Intel Mac, Apple Silicon, Windows and Ubuntu installers on matching runners, runs
 required source/installed-app checks, and collects dependency sources and notices.
 The recent extended paste/layout and pilot-planning UI checks do not run in
 GitHub. Numerical, source, installer and core installed-app checks remain required.
@@ -257,14 +265,13 @@ After all required jobs pass, Actions
 assembles the reviewed version with four installer downloads, checksums and matching source
 material, verifies the uploaded asset hashes and publishes the release. Mac builds
 are ad-hoc signed and not notarized; Windows setup is unsigned.
-See [RELEASE.md](RELEASE.md) for GitHub Desktop publishing steps, the app description,
-prepared signing tools and the remaining public-binary release requirements.
+See [RELEASE.md](RELEASE.md) for the release checks, installer names and signing status.
 
 Prepare an upload without publishing:
 
 ```sh
 python3 scripts/prepare_github.py
-python3 scripts/preflight.py --source dist/RDataCraft-0.6-GitHub
+python3 scripts/preflight.py --source dist/RDataCraft-0.7-GitHub
 ```
 
 Use the generated **source folder contents**, rather than the entire development

@@ -5,7 +5,7 @@ dir.create(lib, recursive = TRUE, showWarnings = FALSE)
 lib <- normalizePath(lib,winslash='/',mustWork=TRUE)
 .libPaths(c(lib, .Library),include.site=FALSE)
 options(repos = c(CRAN = "https://cloud.r-project.org"), timeout = 300)
-packages <- c("shiny", "bslib", "ggplot2", "DT", "readxl", "jsonlite", "svglite", "survival", "xml2", "processx")
+packages <- c("shiny", "bslib", "ggplot2", "DT", "readxl", "jsonlite", "svglite", "survival", "xml2", "processx", "nlme", "ps", "digest")
 missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
 dir.create("downloads/packages", recursive = TRUE, showWarnings = FALSE)
 if (length(missing)) install.packages(missing, lib = lib, dependencies = NA,
