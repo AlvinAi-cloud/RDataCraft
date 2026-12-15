@@ -21,15 +21,21 @@ pc_recovery_write <- function(project,path) {
 }
 
 pc_recovery_list <- function(own) {
-  files <- list.files(dirname(own),pattern="^[0-9]+-[A-Za-z0-9-]+[.]rdcraft([.]prev)?$",full.names=TRUE)
-  files <- files[!endsWith(files,".prev") | !file.exists(sub("[.]prev$","",files))]
-  files <- setdiff(files,c(own,paste0(own,".prev")))
+  # The Windows host and R can spell the same directory with different separators.
+  # Compare names within this one directory before building paths for I/O.
+  folder <- dirname(own)
+  entries <- list.files(folder,pattern="^[0-9]+-[A-Za-z0-9-]+[.]rdcraft([.]prev)?$")
+  mine <- basename(own)
+  entries <- setdiff(entries,c(mine,paste0(mine,".prev")))
+  entries <- entries[!endsWith(entries,".prev") | !sub("[.]prev$","",entries) %in% entries]
+  files <- file.path(folder,entries)
   live <- vapply(files,function(file) {
     pid <- suppressWarnings(as.integer(sub("-.*","",basename(file))))
     if(is.na(pid) || pid<2L) return(TRUE)
     tryCatch(ps::ps_is_running(ps::ps_handle(pid)),error=function(e) FALSE)
   },logical(1))
-  files <- files[!live & file.size(files)<=30e6]
+  sizes <- file.size(files)
+  files <- files[!live & !is.na(sizes) & sizes<=30e6]
   files[order(file.mtime(files),decreasing=TRUE)]
 }
 
