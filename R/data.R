@@ -34,8 +34,11 @@ pc_check_table <- function(tab) {
 
 pc_table_text <- function(tab) {
   tab <- pc_check_table(tab)
+  # In a single column a missing cell would make an empty line, indistinguishable
+  # from a trailing newline when reopening a study or stepping through history.
+  missing <- if (ncol(tab) == 1L) '""' else ""
   lines <- capture.output(utils::write.table(tab, sep = "\t", row.names = FALSE,
-                                            col.names = TRUE, na = "", quote = TRUE, qmethod = "double"))
+                                            col.names = TRUE, na = missing, quote = TRUE, qmethod = "double"))
   paste(lines, collapse = "\n")
 }
 
@@ -97,7 +100,7 @@ pc_grid_headings <- function(tab, labels, column, layout) {
   labels
 }
 
-pc_grid_paste <- function(tab, text, row, column, layout, mode = "auto") {
+pc_grid_paste <- function(tab, text, row, column, layout, mode = "auto", reserved = character()) {
   if (identical(mode, TRUE)) mode <- "headers"
   if (identical(mode, FALSE)) mode <- "data"
   if (!is.character(mode) || length(mode) != 1L || !mode %in% c("auto", "data", "headers"))
@@ -129,7 +132,7 @@ pc_grid_paste <- function(tab, text, row, column, layout, mode = "auto") {
     }
     if (headers) cells[1L, ] <- labels
   }
-  result <- tryCatch(pc_paste_block(tab, cells, row, column, layout, headers), error = function(e) {
+  result <- tryCatch(pc_paste_block(tab, cells, row, column, layout, headers, reserved), error = function(e) {
     if (mode == "auto" && !headers && nrow(cells) > 1L && any(grepl("[[:alpha:]]", cells[1, ])))
       stop(conditionMessage(e), " If the first row contains headings, choose Column names and paste again.", call. = FALSE)
     stop(e)
@@ -138,7 +141,7 @@ pc_grid_paste <- function(tab, text, row, column, layout, mode = "auto") {
 }
 
 # A caller inspecting possible headings can apply the same decoded block.
-pc_paste_block <- function(tab, cells, row, column, layout, headers = FALSE) {
+pc_paste_block <- function(tab, cells, row, column, layout, headers = FALSE, reserved = character()) {
   tab <- pc_check_table(tab)
   if (length(row) != 1L || length(column) != 1L || !is.numeric(row) || !is.numeric(column) ||
       !is.finite(row) || !is.finite(column) || row != floor(row) || column != floor(column) ||
@@ -177,15 +180,17 @@ pc_paste_block <- function(tab, cells, row, column, layout, headers = FALSE) {
     # subcolumn breaks the [rep n] convention and can split a series.
     marked <- !is.null(xy) && endsWith(names(tab)[2L], " [rep 1]")
     step <- if (marked) xy$n else 1L
+    unavailable <- c(names(tab), reserved)
+    if (!is.null(xy)) unavailable <- c(unavailable, sub(" \\[rep [0-9]+\\]$", "", unavailable))
     for (first in seq.int(ncol(tab) + 1L, last_column, by = step)) {
       if (marked) {
         group <- paste("Series", ceiling((first - 1L) / step))
         suffix <- paste0(" [rep ", seq_len(step), "]")
-        while (any(paste0(group, suffix) %in% names(tab))) group <- paste0(group, " new")
+        while (any(c(group, paste0(group, suffix)) %in% unavailable)) group <- paste0(group, " new")
         added <- paste0(group, suffix)
       } else {
         added <- paste("Column", first)
-        while (added %in% names(tab)) added <- paste0(added, " new")
+        while (added %in% unavailable) added <- paste0(added, " new")
       }
       for (label in added) tab[[label]] <- if (layout == "contingency") "0" else NA_character_
     }

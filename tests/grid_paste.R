@@ -128,6 +128,133 @@ ids <- pc_grid_paste(pc_blank("multiple"), "Subject\r\n001\r\n002", 1, 1, "multi
 check(ids$headers && identical(ids$table$Subject[1:2], c("001","002")),
   "multiple-variable tables accept explicitly selected column names")
 
+clear <- pc_grid_edit(base, "column", "clear", 2, 2, 2, 1)
+check(identical(clear$table, data.frame(A = as.character(1:3), B = c("4", NA, NA))),
+  "clearing a rectangle keeps its rows and neighboring observations aligned")
+check(all(is.na(pc_grid_edit(base, "column", "clear", 1, 1, 3, 2)$table)),
+  "clearing all values leaves a valid empty worksheet")
+for (values in list(c(NA, "2", NA), c("1", NA, "3"), rep(NA_character_, 3))) {
+  single <- data.frame(A = values, stringsAsFactors = FALSE)
+  check(identical(pc_decode_project(pc_project(single, pc_defaults()))$table, single),
+    "a one-column study preserves cleared cells and row positions on reopen")
+}
+check(errors(pc_grid_edit(base, "column", "delete_rows", 1, 1, 2, 1)) &&
+      errors(pc_grid_edit(base, "column", "delete_rows", 1, 1, 3, 2)),
+  "row deletion requires whole rows and preserves at least one row")
+check(all(vapply(list(0, -1, 1.5, Inf, NA_real_, "2", NULL, 1:2, .Machine$integer.max), function(x)
+  errors(pc_grid_edit(base, "column", "clear", x, 1, 1, 1)) &&
+  errors(pc_grid_edit(base, "column", "clear", 1, x, 1, 1)) &&
+  errors(pc_grid_edit(base, "column", "clear", 1, 1, x, 1)) &&
+  errors(pc_grid_edit(base, "column", "clear", 1, 1, 1, x)), logical(1))),
+  "invalid range coordinates and sizes reject before indexing")
+check(errors(pc_grid_edit(base, "column", "clear", 3, 1, 2, 1)) &&
+      errors(pc_grid_edit(base, "column", "insert_above", 1, 2, 1, 2)) &&
+      errors(pc_grid_edit(base, "column", "unexpected", 1, 1, 1, 1)),
+  "overhanging blocks and unknown actions cannot edit a worksheet")
+aligned <- pc_paste_cells(reps, "0\t1\t2\t3\t4\n1\t5\t6\t7\t8", 1, 1, "xy")
+check(errors(pc_grid_edit(aligned, "xy", "clear", 1, 1, 1, 1)) &&
+      errors(pc_grid_edit(grouped, "grouped", "clear", 1, 1, 1, 2)),
+  "clearing cannot orphan populated Y values or grouped observations")
+y <- pc_grid_edit(aligned, "xy", "clear", 1, 2, 2, 2)$table
+check(identical(y[c(1,4,5)], aligned[c(1,4,5)]) && all(is.na(y[1:2,2:3])) && pc_xy_structure(y)$n == 2,
+  "clearing XY replicates preserves X, neighboring series and replicate structure")
+check(errors(pc_grid_edit(counts, "contingency", "clear", 1, 2, 1, 1)) &&
+      errors(pc_grid_edit(counts, "contingency", "delete_rows", 1, 1, 1, ncol(counts))),
+  "count tables reject missing counts and deleting down to one category")
+insert <- pc_grid_edit(counts, "contingency", "insert_below", 1, 1, 2, 1)
+check(insert$row == 3 && insert$rows == 2 && insert$columns == ncol(counts) &&
+      all(insert$table[3:4, -1] == "0") && !anyDuplicated(insert$table[[1]]),
+  "inserting below the final selection adds whole categories with labeled zero counts")
+deleted <- pc_grid_edit(insert$table, "contingency", "delete_rows", 3, 1, 2, ncol(counts))
+check(identical(deleted$table, pc_check_table(counts)) && deleted$row == 2 && deleted$rows == 1 && deleted$columns == ncol(counts),
+  "deleting trailing rows selects the last remaining row")
+
+check(identical(pc_grid_column_rules(aligned, "xy"), list(fixed = 1L, unit = 2L, minimum = 3L)) &&
+      identical(pc_grid_column_rules(grouped, "grouped"), list(fixed = 2L, unit = 1L, minimum = 3L)) &&
+      identical(pc_grid_column_rules(counts, "contingency"), list(fixed = 1L, unit = 1L, minimum = 3L)) &&
+      identical(pc_grid_column_rules(survival, "survival"), list(fixed = 3L, unit = 1L, minimum = 3L)),
+  "grid metadata reports protected, replicate and minimum widths in physical columns")
+check(pc_grid_column_rules(NULL, NULL)$fixed == 0 &&
+      pc_grid_column_rules(base, "unknown")$fixed == ncol(base) &&
+      pc_grid_column_rules(aligned[-2], "xy")$fixed == ncol(aligned) - 1L &&
+      pc_grid_column_rules(base, "grouped")$fixed == ncol(base),
+  "missing or incompatible grid layouts disable column edits during redraw")
+left <- pc_grid_edit(base, "column", "insert_left", 2, 1, 1, 2)
+check(identical(left$table[3:4], base) && all(is.na(left$table[1:2])) &&
+      left$row == 1 && left$rows == nrow(base) && left$column == 1 && left$columns == 2,
+  "left insertion reserves the selected width and returns full-height empty columns")
+middle <- pc_grid_edit(left$table, "column", "delete_columns", 1, 2, nrow(base), 2)
+check(identical(middle$table, left$table[c(1, 4)]) && middle$column == 2 && middle$columns == 1 &&
+      middle$row == 1 && middle$rows == nrow(base),
+  "deleting a middle block preserves headings and selects the next column")
+right <- pc_grid_edit(middle$table, "column", "insert_right", 1, 2, 1, 1)
+check(right$column == 3 && identical(right$table[1:2], middle$table) &&
+      all(is.na(right$table[[3]])) && !anyDuplicated(names(right$table)),
+  "appending after a deletion cannot overwrite a surviving auto-named column")
+check(errors(pc_grid_edit(base, "column", "delete_columns", 1, 1, 2, 1)) &&
+      errors(pc_grid_edit(base, "column", "delete_columns", 1, 1, 3, 2)) &&
+      errors(pc_grid_edit(base, "multiple", "delete_columns", 1, 1, 3, 2)),
+  "deleting requires whole columns and keeps at least one column in a variable-width table")
+meta <- pc_check_table(data.frame(ID = c("001", "002"), Value = c("4.00", "0")))
+check(identical(pc_grid_edit(meta, "multiple", "insert_right", 2, 1, 1, 1)$table[c(1,3)], meta) &&
+      identical(pc_grid_edit(meta, "multiple", "delete_columns", 1, 1, 2, 1)$table, meta[2]),
+  "multiple-variable tables can insert next to text or delete it without altering adjacent data")
+check(errors(pc_grid_edit(grouped, "grouped", "insert_right", 1, 1, 1, 1)) &&
+      errors(pc_grid_edit(grouped, "grouped", "insert_left", 1, 2, 1, 1)) &&
+      errors(pc_grid_edit(grouped, "grouped", "delete_columns", 1, 2, nrow(grouped), 1)) &&
+      errors(pc_grid_edit(grouped, "grouped", "delete_columns", 1, 3, nrow(grouped), ncol(grouped) - 2)),
+  "grouped edits protect both factors and the last numeric replicate")
+extra <- pc_grid_edit(grouped, "grouped", "insert_right", 1, 2, 1, 1)
+check(extra$column == 3 && all(is.na(extra$table[[3]])) && identical(extra$table[-3], grouped),
+  "a blank grouped replicate can go immediately after the two factors")
+zero <- pc_grid_edit(counts, "contingency", "insert_right", 1, 1, 1, 1)
+check(all(zero$table[[2]] == "0") && identical(zero$table[-2], counts) &&
+      errors(pc_grid_edit(counts, "contingency", "delete_columns", 1, 2, nrow(counts), 1)) &&
+      errors(pc_grid_edit(zero$table, "contingency", "delete_columns", 1, 1, nrow(counts), 1)),
+  "new counts start at zero and edits preserve categories and at least two count columns")
+check(all(vapply(c("insert_left", "insert_right", "delete_columns"), function(action)
+  errors(pc_grid_edit(survival, "survival", action, 1, 3, nrow(survival), 1)), logical(1))),
+  "survival tables never add or drop a column")
+extra <- pc_grid_edit(aligned, "xy", "insert_right", 1, 1, 1, 1)
+check(extra$column == 2 && extra$columns == 2 && all(is.na(extra$table[2:3])) &&
+      identical(extra$table[-(2:3)], aligned) && pc_xy_structure(extra$table)$n == 2,
+  "inserting next to X creates a whole series and avoids collisions with the X heading")
+reserved <- c("Column 3", "Series 4", "Series 5 [rep 2]")
+check(names(pc_grid_edit(base, "column", "insert_left", 1, 1, 1, 1, reserved)$table)[1] == "Column 4" &&
+      identical(names(pc_grid_edit(aligned, "xy", "insert_right", 1, 2, 1, 1, reserved)$table)[4:5],
+        c("Series 6 [rep 1]", "Series 6 [rep 2]")),
+  "generated headings skip reserved column names, series names and replicate names")
+grown <- pc_grid_paste(base, "7\t8", 1, 2, "column", reserved = "Column 3")$table
+check(names(grown)[3] != "Column 3" && grown[1,3] == "8", "automatic paste growth skips retired headings")
+grown <- pc_grid_paste(aligned, "7\t8", 1, 5, "xy", reserved = c("Series 3 new", "Series 3 new new [rep 2]"))$table
+check(!any(pc_xy_structure(grown)$groups %in% c("Series 3", "Series 3 new", "Series 3 new new")) &&
+      pc_xy_structure(grown)$n == 2 && grown[1,6] == "8", "paste avoids collisions with retired replicate names and base names")
+grown <- pc_grid_paste(base, "B\tColumn 3\n7\t8", 1, 2, "column", mode="headers", reserved="Column 3")$table
+check(identical(names(grown), c("A", "B", "Column 3")), "explicit pasted headings take precedence over automatic naming")
+left <- pc_grid_edit(aligned, "xy", "insert_left", 2, 3, 1, 2)
+right <- pc_grid_edit(aligned, "xy", "insert_right", 2, 3, 1, 2)
+check(left$column == 2 && left$columns == 4 && identical(left$table[-(2:5)], aligned) &&
+      right$column == 6 && right$columns == 4 && identical(right$table[-(6:9)], aligned) &&
+      identical(pc_xy_structure(left$table)$n, 2L) && identical(pc_xy_structure(right$table)$n, 2L),
+  "a selection straddling two Y series inserts two complete series on either side")
+check(errors(pc_grid_edit(aligned, "xy", "insert_left", 1, 1, 1, 1)) &&
+      all(vapply(list(c(1, 1), c(2, 1), c(3, 2), c(2, 4)), function(block)
+        errors(pc_grid_edit(aligned, "xy", "delete_columns", 1, block[1], nrow(aligned), block[2])), logical(1))),
+  "X stays first and deletes cannot remove X, split a series or leave no Y")
+remaining <- pc_grid_edit(right$table, "xy", "delete_columns", 1, 6, nrow(aligned), 4)
+check(identical(remaining$table, aligned) && remaining$column == 4 && remaining$columns == 2,
+  "removing trailing XY series selects the preceding complete series")
+single_rep <- xy
+names(single_rep)[-1] <- paste0(names(xy)[-1], " [rep 1]")
+check(endsWith(names(pc_grid_edit(single_rep, "xy", "insert_left", 1, 2, 1, 1)$table)[2], " [rep 1]") &&
+      pc_xy_structure(pc_grid_edit(xy, "xy", "insert_right", 1, 2, 1, 1)$table)$n == 1,
+  "both marked and unmarked singleton Y headings retain their format")
+wide <- as.data.frame(matrix(NA_character_, 1, 49))
+check(ncol(pc_grid_edit(wide, "column", "insert_right", 1, 49, 1, 1)$table) == 50 &&
+      errors(pc_grid_edit(wide, "column", "insert_left", 1, 1, 1, 2)) &&
+      errors(pc_grid_edit(pc_xy_replicates(xy, 24), "xy", "insert_right", 1, 2, 1, 1)),
+  "the 50-column limit counts all inserted subcolumns")
+
 shiny::testServer(app, {
   # Explicit fixture: production startup is intentionally empty.
   raw(pc_example("column")$table);sheet_name("Treatment groups");project_name("Example study");document_open(TRUE)
@@ -176,5 +303,90 @@ shiny::testServer(app, {
   session$setInputs(undo_data = 4); session$flushReact()
   check(identical(raw(), pasted), "undo after repeated paste restores all original data and headings")
 
+  reply <- new.env()
+  session$sendCustomMessage <- function(type, message) {
+    if (type == "rdatacraft-grid-edit-result") reply$result <- message
+  }
+  send_edit <- function(action, row, column, rows, columns, identity = grid_identity()) {
+    reply$result <- NULL
+    session$setInputs(grid_edit = c(identity, list(action = action, row = row, column = column,
+      rows = rows, columns = columns, nonce = runif(1))))
+    session$flushReact()
+    reply$result
+  }
+  original <- grid_identity()
+  h <- length(data_history()$D1$undo)
+  result <- send_edit("clear", 2, 1, 2, 2)
+  cleared <- raw()
+  check(result$ok && identical(result$token, grid_identity()$token) && !identical(result$token, original$token) &&
+        all(is.na(cleared[2:3, 1:2])) && length(data_history()$D1$undo) == h + 1,
+    "clearing a range commits once and returns the refreshed grid token")
+  previous <- data_history()
+  check(send_edit("clear", 2, 1, 2, 2)$ok && identical(data_history(), previous),
+    "clearing an already empty block creates no undo entry")
+  other <- grid_identity()
+  other$sheet <- "D2"
+  expired <- grid_identity()
+  expired$generation <- expired$generation + 1L
+  check(all(vapply(list(original, other, expired), function(id)
+    identical(send_edit("delete_rows", 1, 1, 1, ncol(raw()), id)$ok, FALSE), logical(1))) &&
+    identical(raw(), cleared) && identical(data_history(), previous),
+    "stale token, worksheet and study generation cannot delete current rows")
+  session$setInputs(grid_edit = c(grid_identity(), list(action = "delete_rows", rows = 1, column = 1, columns = ncol(raw()))))
+  check(identical(reply$result$ok, FALSE) && identical(raw(), cleared) && identical(data_history(), previous),
+    "a missing row index cannot be inferred from a similarly named row count")
+  session$setInputs(undo_data = 5)
+  check(identical(raw(), pasted), "Undo restores the exact block after clearing")
+  session$setInputs(redo_data = 2)
+  check(identical(raw(), cleared), "Redo clears that block again")
+  result <- send_edit("insert_above", 2, 2, 2, 1)
+  inserted <- raw()
+  check(result$ok && result$row == 2 && result$column == 1 && result$rows == 2 && result$columns == ncol(raw()) &&
+        identical(inserted[[1]][-(2:3)], cleared[[1]]) && all(is.na(inserted[2:3, ])),
+    "inserting above a narrow selection returns the new full-width rows")
+  result <- send_edit("delete_rows", 2, 1, 2, ncol(raw()))
+  check(result$ok && identical(raw(), cleared) && result$row == 2 && result$rows == 1,
+    "deleting a selected block of rows restores the original row order")
+  session$setInputs(undo_data = 6)
+  check(identical(raw(), inserted), "one Undo restores all deleted rows")
+  session$setInputs(undo_data = 7)
+  check(identical(raw(), cleared), "one Undo reverses a multi-row insertion")
+  original <- grid_identity()
+  h <- length(data_history()$D1$undo)
+  result <- send_edit("insert_right", 2, 1, 1, 2)
+  inserted <- raw()
+  check(result$ok && result$row == 1 && result$rows == nrow(cleared) && result$column == 3 &&
+        result$columns == 2 && identical(result$token, grid_identity()$token) &&
+        identical(inserted[-(3:4)], cleared) && all(is.na(inserted[3:4])) &&
+        length(data_history()$D1$undo) == h + 1,
+    "inserting two columns commits one edit and returns the new full-height selection")
+  previous <- data_history()
+  check(!send_edit("delete_columns", 1, 1, nrow(raw()), 1, original)$ok &&
+        !send_edit("delete_columns", 1, 1, nrow(raw()) - 1, 1)$ok &&
+        identical(raw(), inserted) && identical(data_history(), previous),
+    "stale or partial column deletes leave data and history unchanged")
+  result <- send_edit("delete_columns", 1, 1, nrow(raw()), 2)
+  removed <- raw()
+  check(result$ok && result$column == 1 && result$columns == 1 && identical(removed, inserted[-(1:2)]) &&
+        length(data_history()$D1$undo) == h + 2,
+    "deleting several populated columns is a single edit")
+  session$setInputs(undo_data = 8)
+  check(identical(raw(), inserted), "one Undo restores all deleted columns and their contents")
+  session$setInputs(undo_data = 9)
+  check(identical(raw(), cleared), "one Undo reverses a multi-column insertion")
+  session$setInputs(redo_data = 3)
+  check(identical(raw(), inserted), "Redo restores the inserted headings in the same order")
+  session$setInputs(redo_data = 4)
+  check(identical(raw(), removed), "Redo reapplies the entire column deletion")
+})
+shiny::testServer(app, {
+  s <- pc_defaults(); s$layout <- "xy"; s$method <- "linear"; s$graph <- "scatter"
+  s$group1 <- "A"; s$group2 <- "B"; s$xy_compare_group2 <- "Column 4"
+  raw(pc_check_table(data.frame(X=1:3, A=c(1,3,4), B=c(3,4,6), "Column 4"=2:4, check.names=FALSE)))
+  document_open(TRUE); do.call(session$setInputs,s)
+  session$setInputs(grid_edit=c(grid_identity(),list(action="delete_columns",row=1,column=4,rows=3,columns=1)))
+  session$setInputs(grid_paste=c(grid_identity(),list(text="14\t19",row=1,column=3,headers="data")))
+  check(ncol(raw()) == 4 && raw()[1,4] == "19" && !"Column 4" %in% names(raw()),
+    "pasting after an XY deletion cannot reactivate a missing comparison series")
 })
 cat(checks, "direct-grid-paste checks passed.\n")

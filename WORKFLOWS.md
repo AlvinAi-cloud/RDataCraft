@@ -19,6 +19,24 @@ GPL-3.0. Third-party notices remain in `licenses/`.
    analyses or graph types using the same working observations.
 5. Save the study, export a figure or create a multi-panel layout and analysis report.
 
+## Editing a worksheet
+
+- Drag over cells, or click one corner and Shift-click the opposite corner.
+  Use **Copy** (⌘C or Ctrl+C) for values, or **Copy with headers** for names
+  and values. Paste into another worksheet or Excel at the top-left destination.
+- Drag across row numbers to select whole rows. **Delete rows** moves later
+  rows up. **Clear cells** or Backspace keeps the selected positions in place.
+  **Insert above** and **Insert below** add as many rows as you selected.
+- Select a column header or drag across several. Choose **Insert left**,
+  **Insert right** or **Delete columns**. Shift-click extends the selection.
+  Use the pencil beside a header to rename it. Undo restores a deleted range.
+- For XY tables, select the Y series heading to edit all its replicates
+  together. You can copy individual replicates. X and other required fields
+  stay in place. If you delete a group used for a comparison, select a
+  replacement in Analysis or choose **Undo**.
+- Type to replace a value, double-click to edit it, and use Enter or Tab to move
+  down or right. Escape cancels an edit. Each block edit takes one **Undo**.
+
 ## Tables and analyses
 
 - **Column:** independent groups, paired observations, one-sample comparisons,

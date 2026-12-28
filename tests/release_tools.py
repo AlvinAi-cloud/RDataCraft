@@ -81,12 +81,15 @@ check('RDataCraftDocument.ico' in (ROOT/'desktop/windows/RDataCraft.csproj').rea
 with tempfile.TemporaryDirectory() as temporary:
     root = Path(temporary)
     for name in ["app.R", "README.md", "LICENSE", ".gitignore", "R/help.R",
-                 "R/fit_constraints.R", "tests/fit_constraints.R", "tests/global_fits.R", "R/updates.R", "scripts/check_updates.R", "desktop/linux/rdatacraft.py", "scripts/package_linux.py", "scripts/test_linux_installer.py", "R/power.R", "R/power_pilot.R", "www/dropdowns.js", "tests/power_pilot.R",
+                 "R/fit_constraints.R", "tests/fit_constraints.R", "tests/global_fits.R", "R/updates.R", "scripts/check_updates.R", "desktop/linux/rdatacraft.py", "scripts/package_linux.py", "scripts/test_linux_installer.py", "R/power.R", "R/power_pilot.R", "www/dropdowns.js", "www/grid.js", "www/rdatacraft.js", "tests/power_pilot.R",
                  "scripts/test.py", ".github/workflows/platform-builds.yml"]:
         file = root / name
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text("Original synthetic fixture\n")
     check(audit(root)["status"] == "passed", "minimal synthetic public source passes privacy checks")
+    (root / "www/grid.js").unlink()
+    check("Required source missing: www/grid.js" in audit(root)["findings"], "upload rejects a missing worksheet editor")
+    (root / "www/grid.js").write_text("fixture")
     (root / "R/power_pilot.R").unlink()
     check(any("Required source missing: R/power_pilot.R" in x for x in audit(root)["findings"]), "upload rejects a missing pilot-analysis implementation")
     (root / "R/power_pilot.R").write_text("Original synthetic fixture\n")
@@ -447,6 +450,7 @@ with tempfile.TemporaryDirectory() as temporary:
                     return dict(object=dict(type='commit',sha=active_env['GITHUB_SHA']))
                 if payload is not None:
                     if 'body' in payload:
+                        assert 'Copy with headers' in payload['body'] and 'Clear cells' in payload['body']
                         assert 'Figure settings \u2192 XY lines & fitted curves' in payload['body']
                         assert 'First pasted row \u2192 Column names' in payload['body'] and '\u2318V' in payload['body']
                         assert payload['body'] == (root/'artifacts/release-notes.md').read_bytes().decode('utf-8')

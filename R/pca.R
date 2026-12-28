@@ -112,10 +112,20 @@ pc_pca_controls <- function(input,session,raw,settings) {
   shiny::observeEvent(list(raw(),settings()),{
     s<-settings();if(s$layout!='multiple') return()
     tab<-raw();n<-pc_normalize(tab,'multiple',allow_empty=TRUE)
-    selected<-tryCatch(pc_pca_variables(n,s),error=function(e) character())
+    # Missing variables stay visible until the user removes them or undoes
+    # the column edit. Do not silently discard the rest of an explicit set.
+    choices <- function(values) {
+      missing <- setdiff(values, c("", names(tab)))
+      c(stats::setNames(names(tab), names(tab)), if (length(missing))
+        stats::setNames(missing, paste0("Missing column: ", missing)))
+    }
+    selected <- if (nzchar(s$pca_variables)) {
+      setdiff(as.character(jsonlite::fromJSON(s$pca_variables)), c(s$pca_label_column,s$pca_group_column))
+    } else pc_pca_variables(n,s)
     expected(selected)
-    shiny::updateSelectizeInput(session,'pca_variable_pick',choices=names(tab),selected=selected)
-    for(key in c('pca_label_column','pca_group_column')) shiny::updateSelectInput(session,key,choices=c('None'='',stats::setNames(names(tab),names(tab))),selected=s[[key]])
+    shiny::updateSelectizeInput(session,'pca_variable_pick',choices=choices(selected),selected=selected)
+    for(key in c('pca_label_column','pca_group_column'))
+      shiny::updateSelectInput(session,key,choices=c('None'='',choices(s[[key]])),selected=s[[key]])
   },ignoreInit=FALSE)
   shiny::observeEvent(input$pca_variable_pick,{
     if(settings()$layout!='multiple') return()

@@ -131,11 +131,23 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .data-card table.dataTable tbody td {cursor:cell}
 .data-card table.dataTable tbody td.grid-anchor {background:#e3f1ea!important;box-shadow:inset 0 0 0 2px var(--accent);outline:2px solid var(--accent)!important;outline-offset:-2px}
 .data-card table.dataTable tbody td:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
-.grid-paste-tools {display:flex;align-items:center;justify-content:space-between;gap:10px 20px;flex-wrap:wrap;margin:12px 0;font-size:12.584px;color:var(--accent-strong)}
+.grid-paste-tools {display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin:12px 0 7px;font-size:12.584px;color:var(--accent-strong)}
 .grid-paste-tools label {display:flex;align-items:center;gap:7px;color:var(--ink);cursor:pointer}
 .grid-paste-tools select {font:inherit;font-weight:500;color:var(--ink);background:white;border:1px solid #b9cec4;border-radius:6px;padding:5px 8px;cursor:pointer}
 .grid-paste-tools label {margin:0}
-.data-card table.dataTable tbody td.grid-pasted:not(.grid-anchor) {background:#e5f4ee!important;color:#164737}
+.grid-actions {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.grid-actions button {background:white;border:1px solid #cbdad4;color:var(--ink);font:inherit;font-weight:550;line-height:1.35;padding:6px 9px;border-radius:4px}
+.grid-actions button[hidden] {display:none}
+.grid-actions button:hover:enabled {color:var(--accent-strong);background:var(--accent-soft);border-color:var(--accent)}
+.grid-actions button:disabled {opacity:.5}
+#grid_delete_rows:enabled, #grid_delete_columns:enabled {color:#9c3728;border-color:#ebc7bd}
+#grid_delete_rows:hover:enabled, #grid_delete_columns:hover:enabled {background:#fff1ed}
+#grid_copy:enabled {color:white;background:var(--accent);border-color:var(--accent)}
+#grid_copy:hover:enabled {background:var(--accent-strong)}
+#grid_selection {display:block;margin:0 0 9px;color:var(--accent-strong);font-size:12.584px;min-height:1.5em;font-variant-numeric:tabular-nums}
+#data_grid tbody {-webkit-user-select:none;user-select:none}
+#data_grid .grid-editor {font:inherit;line-height:inherit;width:100%;margin:0;padding:0;border:0;outline:none;background:white;-webkit-user-select:text;user-select:text}
+.data-card table.dataTable tbody td.grid-selected:not(.grid-anchor) {background:#ceebe0!important;color:#164737}
 .grid-clipboard-target {position:fixed;top:0;left:-10000px;width:1px;height:1px;opacity:0;pointer-events:none}
 .data-card .dataTables_scrollBody table.dataTable thead th { padding-top: 0 !important; padding-bottom: 0 !important; border: 0 !important; height: 0 !important; line-height: 0 !important; }
 .inline-note { background: var(--surface-soft); }
@@ -291,8 +303,11 @@ body {font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-ser
 .navigator-family>summary {position:relative;padding-right:22px}
 .delete-table-button {position:absolute;right:0;top:5px;border:0;background:transparent;color:#6c7c86;font-size:19.36px;line-height:24px;padding:0 5px;border-radius:4px}
 .delete-table-button:hover,.delete-table-button:focus-visible {color:#ae382c;background:#fbe9e5}
-.column-name-button {border:0;background:transparent;color:inherit;font:inherit;font-weight:600;display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:4px 0;min-width:100px;cursor:text}
-.column-edit-mark {margin-left:auto;opacity:.45;font-size:12.584px}.column-name-button:hover .column-edit-mark {opacity:1;color:var(--accent)}
+#data_grid .column-heading {display:flex;align-items:center;min-width:100px;gap:4px}
+#data_grid .grid-column, #data_grid .column-edit-mark {border:0;background:transparent;color:inherit;font:inherit;font-weight:600;padding:4px 0;cursor:pointer;user-select:none;-webkit-user-select:none}
+#data_grid .grid-column {flex:1;text-align:left;width:100%;min-width:0;overflow-wrap:anywhere}
+#data_grid .column-edit-mark {width:28px;flex:none;font-size:16px;line-height:1.2;opacity:.65;border-radius:4px}
+#data_grid .column-edit-mark:hover {opacity:1;background:rgba(128,155,145,.22)}
 .column-name-editor {width:100%;min-width:100px;border:1px solid var(--accent);border-radius:3px;padding:4px 6px;font:inherit;background:white;color:var(--ink)}
 #data_grid table.dataTable thead th {background:#f1f5f8;border-bottom:1px solid #cbd7df!important;vertical-align:middle}
 #data_grid table.dataTable tbody tr:nth-child(even) {background:#f8fafb}
@@ -395,11 +410,20 @@ body[data-runtime="desktop"] .welcome-prism {display:none}
 #data_grid table.dataTable {border-collapse:separate!important;border-spacing:0;width:100%}
 #data_grid table.dataTable tbody td {position:relative;min-width:120px;padding:8px 12px!important;border-bottom:1px solid #dce5e9;border-right:1px solid #dce5e9;white-space:nowrap}
 /* Keep empty rows as easy to hit as populated ones without adding data. */
-#data_grid table.dataTable tbody td:empty::after {content:"\00a0";visibility:hidden}
+#data_grid table.dataTable tbody td:empty::after,#data_grid td:first-child:has(.grid-row):not(:has(input))::after {content:"\200b";visibility:hidden}
 #data_grid table.dataTable tbody td:first-child {padding-left:56px!important}
-#data_grid td[data-row-number]::before {content:attr(data-row-number);position:absolute;left:0;top:0;bottom:0;width:40px;display:flex;align-items:center;justify-content:center;background:#edf2f5;color:#647782;border-right:1px solid #cbd7df;font-size:11px;pointer-events:none}
+#data_grid .grid-row, #data_grid .grid-all {position:absolute;left:0;top:0;bottom:0;width:40px;padding:0;border:0;border-right:1px solid #cbd7df;display:flex;align-items:center;justify-content:center;background:#edf2f5;color:#506875;font-size:12px;font-variant-numeric:tabular-nums;cursor:pointer}
+#data_grid .grid-row::before {content:attr(data-number)}
+#data_grid .grid-row:hover, #data_grid .grid-all:hover {background:#c5ded5;color:#164737}
+#data_grid .grid-row-selected .grid-row {background:var(--accent);color:white;border-color:var(--accent-strong)}
+#data_grid .grid-all::before {content:"";width:0;height:0;border-left:12px solid transparent;border-bottom:12px solid currentColor;opacity:.65}
+#data_grid .dataTables_scrollHead th {cursor:pointer;border-right:1px solid #d7e0e4}
+#data_grid .dataTables_scrollHead th:hover {background:#deeee8}
+#data_grid .dataTables_scrollHead th.grid-column-selected {background:var(--accent);color:white}
+#data_grid .dataTables_scrollHead th.grid-column-selected .column-edit-mark {opacity:1}
+#data_grid .dataTables_scrollHead tr:first-child th:first-child {position:relative}
 #data_grid td.grid-anchor {box-shadow:inset 0 0 0 2px var(--accent);outline:none;background:#eaf5ef}
-#data_grid .dataTables_scrollHead th:first-child {padding-left:56px!important}
+#data_grid .dataTables_scrollHead tr:first-child th:first-child {padding-left:56px!important}
 /* Compact method control; its menu escapes the card and uses available screen space. */
 .selectize-dropdown.analysis-method-menu {z-index:2100;box-shadow:0 8px 24px #203e3526}
 .selectize-dropdown.analysis-method-menu .selectize-dropdown-content {max-height:420px;overflow-y:auto;overscroll-behavior:contain}

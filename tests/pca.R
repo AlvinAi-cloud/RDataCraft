@@ -95,6 +95,18 @@ shiny::testServer(app,{
  session$setInputs(undo_data=1);session$flushReact()
  check(names(raw())[3]=='Signal' && grepl('Signal',views()[[active_view()]]$settings$pca_variables,fixed=TRUE),'table Undo restores PCA column references with the original header')
  do.call(session$setInputs,views()[[active_view()]]$settings);session$flushReact()
+ messages <- new.env()
+ session$sendInputMessage <- function(id, message) messages[[id]] <- message
+ session$setInputs(grid_edit=c(grid_identity(),list(action="delete_columns",row=1,column=3,rows=nrow(raw()),columns=1)))
+ check(!is.null(analysis_state()$error) && grepl("Missing column: Signal", messages$pca_variable_pick$options, fixed=TRUE) &&
+       length(messages$pca_variable_pick$value)==3, "deleting a PCA variable leaves its explicit selection available for correction")
+ session$setInputs(undo_data=2)
+ check(length(analysis_state()$value$pca$variables)==3, "Undo restores the PCA variables without reselecting")
+ session$setInputs(grid_edit=c(grid_identity(),list(action="delete_columns",row=1,column=1,rows=nrow(raw()),columns=1)))
+ check(!is.null(analysis_state()$error) && grepl("Missing column: Sample", messages$pca_label_column$options, fixed=TRUE),
+       "missing PCA labels are retained and clearly identified")
+ session$setInputs(undo_data=3)
+ check(length(analysis_state()$value$pca$variables)==3, "Undo restores a PCA metadata field")
  session$setInputs(add_pca_views=1);session$flushReact()
  check(length(view_book())==6,'PCA workflow can add another three linked graph views')
 })

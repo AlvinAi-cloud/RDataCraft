@@ -386,7 +386,15 @@ pc_rename_fit_groups<-function(s,old,new) {
  rules<-pc_fit_constraints(s$fit_constraints)
  for(method in names(rules)) {
   names_old<-names(rules[[method]]$groups)
-  if(length(names_old)) {ix<-match(names_old,old);names_old[!is.na(ix)]<-new[ix[!is.na(ix)]];names(rules[[method]]$groups)<-names_old}
+  if(length(names_old)) {
+   missing <- setdiff(names_old, old)
+   if (any(missing %in% new))
+     stop("A missing series already has fitting constraints under this name. Choose another name or clear its constraints.", call.=FALSE)
+   ix <- match(names_old,old)
+   names_old[!is.na(ix)] <- new[ix[!is.na(ix)]]
+   if (anyDuplicated(names_old)) stop("Choose distinct names for constrained series.", call.=FALSE)
+   names(rules[[method]]$groups) <- names_old
+  }
  }
  s$fit_constraints<-as.character(jsonlite::toJSON(rules,auto_unbox=TRUE,digits=17));s
 }

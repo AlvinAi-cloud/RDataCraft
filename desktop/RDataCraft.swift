@@ -255,8 +255,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         }
         add(edit, "Copy", #selector(copyEdit), "c")
         add(edit, "Paste", #selector(pasteEdit), "v")
-        let selectAll=NSMenuItem(title:"Select All",action:Selector(("selectAll:")),keyEquivalent:"a")
-        selectAll.keyEquivalentModifierMask = .command; edit.addItem(selectAll)
+        add(edit, "Select All", #selector(selectAllEdit), "a")
         edit.addItem(.separator())
         add(edit, "Copy Graph as Vector", #selector(copyVector), "c", [.command,.shift])
         let view = menu("View")
@@ -368,7 +367,10 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
             if let first = pendingFiles.first { pendingFiles.removeAll(); handleFile(first) }
             else if startsNewStudy { startsNewStudy = false; send(["type":"new"]) }
             if testFolder != nil {
-                testClipboard=(NSPasteboard.general.pasteboardItems ?? []).map { item in item.types.compactMap { type in item.data(forType:type).map { (type,$0) } } }
+                // The paste test keeps its own snapshot and detects intervening clipboard changes.
+                if !CommandLine.arguments.contains(where: { $0.hasPrefix("--paste-test=") }) {
+                    testClipboard=(NSPasteboard.general.pasteboardItems ?? []).map { item in item.types.compactMap { type in item.data(forType:type).map { (type,$0) } } }
+                }
                 Task { await smokeTest() }
             }
         case "document":
@@ -388,6 +390,8 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
             case "import": importData()
             default: break
             }
+        case "grid-save-cancelled": cancelSave()
+        case "copy-cells": copyGridPayload(body["text"] as? String)
         case "vector": copyVectorPayload(body)
         case "error": logText("Interface: \(body["message"] ?? "unknown error")\n")
         default: break
@@ -404,8 +408,29 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
     @objc func undoEdit() { command("undo") }
     @objc func redoEdit() { command("redo") }
     @objc func copyVector() { command("copy-vector") }
+    @objc func selectAllEdit() {
+        Task { @MainActor in
+            if (try? await webView.evaluateJavaScript("window.RDataCraftGrid?.selectAll() === true")) as? Bool != true {
+                NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: self)
+            }
+        }
+    }
+    func copyGridPayload(_ text: String?) {
+        let item = NSPasteboardItem()
+        var ok = false
+        if let text = text, !text.isEmpty, !text.utf8.contains(0),
+           item.setString(text, forType: .tabularText), item.setString(text, forType: .string) {
+            NSPasteboard.general.clearContents()
+            ok = NSPasteboard.general.writeObjects([item])
+        }
+        webView.evaluateJavaScript("window.RDataCraftGrid?.copyResult(\(ok))", completionHandler: nil)
+    }
     @objc func copyEdit() {
         Task { @MainActor in
+            if let text = try? await webView.evaluateJavaScript("window.RDataCraftGrid?.copyText() ?? null") as? String {
+                copyGridPayload(text)
+                return
+            }
             if (try? await webView.evaluateJavaScript("window.RDataCraftGraph?.copyIfGraph() === true")) as? Bool == true {return}
             if window.firstResponder?.tryToPerform(#selector(NSText.copy(_:)),with:self) != true {NSApp.sendAction(#selector(NSText.copy(_:)),to:nil,from:self)}
         }
@@ -627,7 +652,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         return ready
     }
     @objc func about() {
-        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "RDataCraft", .applicationVersion: "v0.7.1", .credits: NSAttributedString(string: "Scientific plotting and statistics\nR-powered data analysis and publication-ready figures.\nAvailable for Mac, Windows and Ubuntu.")])
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "RDataCraft", .applicationVersion: "v0.7.2", .credits: NSAttributedString(string: "Scientific plotting and statistics\nR-powered data analysis and publication-ready figures.\nAvailable for Mac, Windows and Ubuntu.")])
     }
     @objc func showExamples() { send(["type":"examples"]) }
     @objc func showHelp() {
@@ -755,11 +780,105 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
                   let item = menu.items.first(where: { $0.title == "Paste" }), let action = item.action,
                   NSApp.sendAction(action, to: item.target, from: item) else { throw HostError.failed("Native Paste menu failed.") }
         }
+        func verifyCopy(_ expected: String) async throws {
+            let deadline = Date().addingTimeInterval(5)
+            while clipboard.changeCount == lastClipboardChange && Date() < deadline {try await Task.sleep(nanoseconds:50_000_000)}
+            guard clipboard.string(forType:.string) == expected, clipboard.string(forType:.tabularText) == expected else {
+                throw HostError.failed("Clipboard text and spreadsheet data must both match the selection.")
+            }
+            lastClipboardChange = clipboard.changeCount
+        }
+        func runGrid(_ script: String) async throws {
+            _ = try await webView.evaluateJavaScript("(()=>{const rows=document.querySelector('#data_grid tbody').rows, cell=(r,c)=>rows[r-1].cells[c-1], row=r=>cell(r,1).querySelector('.grid-row'), head=c=>document.querySelector('#data_grid .dataTables_scrollHead [data-grid-column=\"'+c+'\"]'), action=id=>document.getElementById('grid_'+id).click(), key=(k,shiftKey=false)=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:k,shiftKey,bubbles:true,cancelable:true}));" + script + "})()")
+        }
         try await waitUntil("document.querySelector('#data_grid tbody td.grid-anchor') && window.RDataCraftGrid.canPaste()")
         try nativePaste("Control\tLow dose\tHigh dose\r\n0\t2.5\t3\r\n4\t\t6\r\n7\t8\t9")
         try await waitUntil("document.querySelectorAll('#data_grid td.grid-pasted').length === 9 && document.querySelector('#data_grid .dataTables_scrollHead th:nth-child(3)')?.textContent.trim() === 'High dose' && document.querySelector('#data_grid tbody tr:nth-child(2) td:nth-child(2)')?.textContent === '' && document.querySelector('#data_grid tbody td')?.textContent === '0' && document.activeElement.matches('#data_grid td.grid-anchor')")
         _ = try await webView.evaluateJavaScript("document.querySelectorAll('.shiny-notification').forEach(el=>el.remove()); null")
         try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("excel-paste.png"))
+        let gridReady = " && !document.getElementById('grid_copy').disabled"
+        let originalColumns = "document.querySelectorAll('#data_grid tbody tr:first-child td').length===3 && document.querySelector('#data_grid tbody tr:nth-child(3) td:nth-child(3)')?.textContent==='9' && document.querySelector('#data_grid tbody tr:first-child td:nth-child(2)')?.textContent==='2.5'" + gridReady
+        try await runGrid("head(3).dispatchEvent(new MouseEvent('mousedown',{bubbles:true,buttons:1}));head(2).dispatchEvent(new MouseEvent('mousemove',{bubbles:true,buttons:1}));window.dispatchEvent(new MouseEvent('mouseup'));")
+        try await waitUntil("document.querySelectorAll('#data_grid th.grid-column-selected').length===2 && document.querySelectorAll('#data_grid td.grid-selected').length===12 && !document.getElementById('grid_delete_columns').disabled && document.getElementById('grid_delete_rows').hidden")
+        try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("column-selection.png"))
+        try await runGrid("action('copy_headers');")
+        try await verifyCopy("Low dose\tHigh dose\r\n2.5\t3\r\n\t6\r\n8\t9\r\n\t\r\n\t\r\n\t\r\n")
+        try await runGrid("action('insert_left');")
+        try await waitUntil("document.querySelectorAll('#data_grid tbody tr:first-child td').length===5 && document.querySelectorAll('#data_grid td.grid-selected').length===12 && document.querySelector('#data_grid tbody tr:first-child td:nth-child(2)').textContent==='' && document.querySelector('#data_grid tbody tr:first-child td:nth-child(4)').textContent==='2.5'" + gridReady)
+        undoEdit()
+        try await waitUntil(originalColumns)
+        try await runGrid("head(1).click();action('insert_right');")
+        try await waitUntil("document.querySelectorAll('#data_grid tbody tr:first-child td').length===4 && document.querySelector('#data_grid tbody tr:nth-child(3) td:nth-child(2)').textContent==='' && document.querySelector('#data_grid tbody tr:nth-child(3) td:nth-child(3)').textContent==='8'" + gridReady)
+        try nativePaste("31\n32")
+        try await waitUntil("document.querySelector('#data_grid tbody tr:nth-child(2) td:nth-child(2)').textContent==='32'" + gridReady)
+        undoEdit()
+        try await waitUntil("document.querySelector('#data_grid tbody tr:first-child td:nth-child(2)').textContent===''" + gridReady)
+        undoEdit()
+        try await waitUntil(originalColumns)
+        try await runGrid("head(1).click();head(3).dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));")
+        try await waitUntil("document.querySelectorAll('#data_grid td.grid-selected').length===18 && document.getElementById('grid_delete_columns').disabled")
+        try await runGrid("head(2).dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));action('delete_columns');")
+        let oneColumn = "document.querySelectorAll('#data_grid tbody tr:first-child td').length===1 && document.querySelector('#data_grid tbody tr:nth-child(2) td').textContent==='6'" + gridReady
+        try await waitUntil(oneColumn)
+        undoEdit()
+        try await waitUntil(originalColumns)
+        redoEdit()
+        try await waitUntil(oneColumn)
+        undoEdit()
+        try await waitUntil(originalColumns)
+        try await runGrid("cell(3,2).click();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:' ',ctrlKey:true,bubbles:true,cancelable:true}));key('ArrowRight',true);")
+        try await waitUntil("document.querySelectorAll('#data_grid th.grid-column-selected').length===2 && document.querySelectorAll('#data_grid td.grid-selected').length===12")
+        try await runGrid("cell(2,2).dispatchEvent(new MouseEvent('mousedown',{bubbles:true,buttons:1}));cell(1,1).dispatchEvent(new MouseEvent('mousemove',{bubbles:true,buttons:1}));window.dispatchEvent(new MouseEvent('mouseup'));")
+        try await waitUntil("document.querySelectorAll('#data_grid td.grid-selected').length === 4 && document.getElementById('grid_delete_rows').disabled")
+        copyEdit()
+        try await verifyCopy("0\t2.5\r\n4\t\r\n")
+        try await runGrid("cell(4,2).click();")
+        pasteEdit()
+        try await waitUntil("document.querySelector('#data_grid tbody tr:nth-child(4) td:nth-child(2)').textContent==='0' && document.querySelector('#data_grid tbody tr:nth-child(5) td:nth-child(2)').textContent==='4' && !document.getElementById('grid_copy').disabled")
+        undoEdit()
+        try await waitUntil("document.querySelector('#data_grid tbody tr:nth-child(4) td:nth-child(2)').textContent==='' && !document.getElementById('grid_copy').disabled")
+        try await runGrid("cell(1,1).click();key('ArrowRight',true);key('ArrowDown',true);document.getElementById('grid_copy_headers').click();")
+        try await verifyCopy("Control\tLow dose\r\n0\t2.5\r\n4\t\r\n")
+        try await runGrid("key('Backspace');")
+        try await waitUntil("document.querySelector('#data_grid tbody td').textContent==='' && document.querySelector('#data_grid tbody td:nth-child(3)').textContent==='3' && document.querySelectorAll('#data_grid td.grid-selected').length===4")
+        undoEdit()
+        try await waitUntil("document.querySelector('#data_grid tbody td').textContent==='0' && !document.getElementById('grid_copy').disabled")
+        try await runGrid("row(2).click();row(3).dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));")
+        try await waitUntil("document.querySelectorAll('#data_grid .grid-row-selected').length===2 && !document.getElementById('grid_delete_rows').disabled")
+        try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("row-selection.png"))
+        try await runGrid("document.getElementById('grid_copy').click();")
+        try await verifyCopy("4\t\t6\r\n7\t8\t9\r\n")
+        try await runGrid("document.getElementById('grid_delete_rows').click();")
+        try await waitUntil("document.querySelectorAll('#data_grid tbody tr').length===4 && document.querySelector('#data_grid tbody tr:nth-child(2) td').textContent==='' && !document.getElementById('grid_copy').disabled")
+        undoEdit()
+        try await waitUntil("document.querySelector('#data_grid tbody tr:nth-child(3) td').textContent==='7' && !document.getElementById('grid_copy').disabled")
+        try await runGrid("cell(1,1).click();key(' ',true);document.getElementById('grid_insert_below').click();")
+        try await waitUntil("document.querySelectorAll('#data_grid tbody tr').length===7 && document.querySelector('#data_grid tbody tr:nth-child(3) td').textContent==='4' && !document.getElementById('grid_copy').disabled")
+        undoEdit()
+        try await waitUntil("document.querySelectorAll('#data_grid tbody tr').length===6 && document.querySelector('#data_grid tbody tr:nth-child(2) td').textContent==='4' && !document.getElementById('grid_copy').disabled")
+        try await runGrid("cell(1,1).click();key('5');")
+        try await waitUntil("document.activeElement.value==='5' && window.RDataCraftGrid.copyText()===null")
+        try await runGrid("key('Escape');key('9');key('Enter');")
+        try await waitUntil("document.querySelector('#data_grid tbody td').textContent==='9' && document.activeElement===document.querySelector('#data_grid tbody tr:nth-child(2) td') && !document.getElementById('grid_copy').disabled")
+        undoEdit()
+        try await waitUntil("document.querySelector('#data_grid tbody td').textContent==='0' && !document.getElementById('grid_copy').disabled")
+        try await runGrid("cell(4,1).click();key('1');key('Tab');key('2');key('3');key('Enter');key('4');key('5');key('Enter');cell(4,3).click();")
+        try await waitUntil("document.querySelector('#data_grid tr:nth-child(4) td').textContent==='1' && document.querySelector('#data_grid tr:nth-child(4) td:nth-child(2)').textContent==='23' && document.querySelector('#data_grid tr:nth-child(5) td:nth-child(2)').textContent==='45' && document.querySelector('#data_grid tbody tr:nth-child(4) td:nth-child(3)').textContent==='' && document.activeElement===document.querySelector('#data_grid tbody tr:nth-child(4) td:nth-child(3)') && !document.getElementById('grid_copy').disabled")
+        let edited = folder.appendingPathComponent("In progress.rdcraft")
+        try await runGrid("cell(6,1).click();key('8');key('Tab');key('9');document.getElementById('save_project_copy').focus();")
+        nextTestDestination = edited; saveAs(); try await waitForFile(edited)
+        let checked = try JSONSerialization.jsonObject(with:Data(contentsOf:edited)) as? [String:Any]
+        guard let typed = checked?["data_tsv"] as? String, typed.components(separatedBy:"\n").last?.hasPrefix("\"8\"\t\"9\"\t") == true else {
+            throw HostError.failed("Saving during typing omitted the active cell.")
+        }
+        for (r,c) in [(6,2),(6,1),(5,2),(4,2),(4,1)] {
+            undoEdit()
+            try await waitUntil("document.querySelector('#data_grid tbody tr:nth-child(\(r)) td:nth-child(\(c))').textContent==='' && !document.getElementById('grid_copy').disabled")
+        }
+        try await runGrid("cell(1,1).click();")
+        selectAllEdit()
+        try await waitUntil("document.querySelectorAll('#data_grid td.grid-selected').length===18")
+        try await runGrid("cell(1,1).click();")
         _ = try await webView.evaluateJavaScript("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'v',ctrlKey:true,bubbles:true})); const imageOnly=new DataTransfer();imageOnly.setData('text/html','<img>');document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData:imageOnly,bubbles:true,cancelable:true}));null")
         try await waitUntil("document.activeElement.matches('#data_grid td.grid-anchor') && !document.querySelector('.grid-clipboard-target') && document.getElementById('grid_selection').textContent.includes('Copy cells or text') && document.querySelector('#data_grid tbody td').textContent === '0'")
         try nativePaste("8\t9\r\n10\t11\r\n", type: .tabularText)
@@ -846,6 +965,9 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         try await waitUntil("document.querySelector('#project_navigator .table-name')?.textContent === 'Clipboard experiment'")
         _ = try await webView.evaluateJavaScript("document.querySelector('#project_navigator .table-name').click(); var renameField=document.querySelector('#project_navigator .table-name-editor'); renameField.value='Pasted observations'; renameField.blur()")
         try await waitUntil("document.querySelector('#data_heading .table-name')?.textContent === 'Pasted observations'")
+        try await runGrid("cell(1,1).click();cell(2,2).dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:true}));")
+        copyEdit()
+        try await verifyCopy("777\t888\r\n555\t666\r\n")
         _ = try await webView.evaluateJavaScript("document.getElementById('new_worksheet').click()")
         try await waitUntil("document.getElementById('worksheet_xy_replicates') !== null")
         _ = try await webView.evaluateJavaScript("document.getElementById('worksheet_layout').selectize.setValue('xy'); Shiny.setInputValue('worksheet_xy_replicates',3,{priority:'event'}); Shiny.setInputValue('worksheet_name','Triplicate time course',{priority:'event'}); Shiny.setInputValue('worksheet_example',false,{priority:'event'})")
@@ -853,10 +975,29 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         _ = try await webView.evaluateJavaScript("document.getElementById('confirm_worksheet').click()")
         try await waitUntil("document.getElementById('worksheet').value === 'D2' && document.querySelector('#data_grid .dataTables_scrollHead th[colspan=\"3\"]') !== null && !document.documentElement.classList.contains('shiny-busy')")
         _ = try await webView.evaluateJavaScript("document.querySelector('#data_grid tbody td').click()")
+        pasteEdit()
+        try await waitUntil("document.querySelector('#data_grid tbody td').textContent==='777' && document.querySelector('#data_grid tbody tr:nth-child(2) td:nth-child(2)').textContent==='666' && document.querySelectorAll('#data_grid .grid-selected').length===4")
+        try await runGrid("cell(1,1).click();")
         try nativePaste("0\t2\t3\t4\t3\t4\t5\n1\t4\t5\t6\t5\t6\t7\n2\t6\t7\t8\t8\t9\t10")
         try await waitUntil("document.querySelector('#data_grid tbody tr:nth-child(3) td:nth-child(7)')?.textContent === '10'")
         let replicatedTable = try await webView.takeSnapshot(configuration: nil)
         try imageData(replicatedTable).write(to:folder.appendingPathComponent("xy-replicate-table.png"))
+        let originalXY = "document.querySelectorAll('#data_grid tbody tr:first-child td').length===7 && document.querySelector('#data_grid tbody tr:nth-child(3) td:nth-child(7)')?.textContent==='10'" + gridReady
+        try await runGrid("head(1).click();")
+        try await waitUntil("document.getElementById('grid_delete_columns').disabled && document.getElementById('grid_insert_left').disabled && !document.getElementById('grid_insert_right').disabled")
+        try await runGrid("head(3).click();")
+        try await waitUntil("document.getElementById('grid_delete_columns').disabled && document.querySelectorAll('#data_grid th.grid-column-selected').length===1")
+        try await runGrid("head(2).click();")
+        try await waitUntil("!document.getElementById('grid_delete_columns').disabled && document.querySelectorAll('#data_grid th.grid-column-selected').length===4")
+        try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("xy-column-selection.png"))
+        try await runGrid("action('insert_right');")
+        try await waitUntil("document.querySelectorAll('#data_grid tbody tr:first-child td').length===10 && document.querySelector('#data_grid tbody tr:first-child td:nth-child(5)').textContent==='' && document.querySelector('#data_grid tbody tr:nth-child(3) td:nth-child(10)').textContent==='10'" + gridReady)
+        undoEdit()
+        try await waitUntil(originalXY)
+        try await runGrid("head(2).click();action('delete_columns');")
+        try await waitUntil("document.querySelectorAll('#data_grid tbody tr:first-child td').length===4 && document.querySelector('#data_grid tbody tr:nth-child(3) td:nth-child(4)').textContent==='10' && document.querySelector('#data_grid tbody tr:first-child td').textContent==='0'" + gridReady)
+        undoEdit()
+        try await waitUntil(originalXY)
         showFigure()
         try await waitUntil("document.getElementById('graph').value === 'xymean' && document.querySelector('#figure img')?.complete && document.querySelector('#figure img')?.naturalWidth > 0 && !document.documentElement.classList.contains('shiny-busy')")
         _ = try await webView.evaluateJavaScript("for(const [id,value] of [['figure_width_in',5],['figure_height_in',3]]) {var f=document.getElementById(id);f.value=value;f.dispatchEvent(new Event('change',{bubbles:true}))}")
@@ -903,7 +1044,11 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         nextTestDestination = xyStudy;saveAs();try await waitForFile(xyStudy)
         let xySaved = try JSONSerialization.jsonObject(with:Data(contentsOf:xyStudy)) as? [String:Any]
         guard let xySettings = xySaved?["settings"] as? [String:Any],xySettings["fit_scope"] as? String == "all",xySettings["xy_connections"] as? String == "none" else {throw HostError.failed("XY fitting controls were not saved.")}
-        return ["paste into fresh study", "Excel for Mac with auto-detected headings and extra column", "ignore non-text clipboard", "tabular Mac paste", "Ctrl+V prefers copied TSV", "highlight pasted range", "repeat paste after redraw", "restore headings and table width on undo", "one-use header override", "native Paste into selected grid cell", "rectangular paste CRLF", "whole-block undo and redo", "header paste and row expansion", "all 30 rows in one scrolling sheet", "absolute row 14 paste and preserved scroll", "Log10 targeting and conditional control selection", "arrow navigation across former page boundary", "redundant example sections removed", "transform action aligns with selection fields", "compact method selector opens a large visible dropdown and changes analysis", "browser clipboard event", "bulk paste from inline editor", "inline bulk paste is one undo action", "atomic invalid paste rejection", "ordinary text-field paste", "pasted headers and observations saved", "inline table heading rename", "navigator rename cancellation", "navigator rename on blur", "XY triplicate creation and grouped headers", "clipboard entry into replicate subcolumns", "replicate mean/error graph", "inch canvas controls", "actual-size pixel dimensions", "fit to window scales without changing export size", "restore actual size", "table names and replicates saved", "exact inch SVG export", "two independent fitted curves on mean/error graph", "graph shortcut fits every series", "fitted curves toggle independently of connections", "two fitted series on scatter graph", "XY fitting controls saved"]
+        return ["select columns by dragging in reverse", "copy complete columns with headers to native clipboard",
+                "insert multiple columns left and undo", "insert right and paste into blank column", "prevent deleting every column",
+                "Shift-select columns and delete", "undo and redo multi-column deletion", "select columns by keyboard",
+                "protect X", "protect partial replicates", "select full XY block", "insert XY series", "delete XY series and undo",
+                "rapid Tab and Enter entry", "queued input stays in the intended cell after a click", "save with an active cell edit", "save while typing moves to the next cell", "reverse drag selection", "native text and tabular copy", "paste selected values at new destination", "Shift arrows and copy with headers", "clear block and undo", "row range copy without numbers", "delete two rows and undo", "insert below and undo", "inline editor owns text copy", "type, cancel and commit with Enter", "select all cells", "copy to second worksheet", "paste into fresh study", "Excel for Mac with auto-detected headings and extra column", "ignore non-text clipboard", "tabular Mac paste", "Ctrl+V prefers copied TSV", "highlight pasted range", "repeat paste after redraw", "restore headings and table width on undo", "one-use header override", "native Paste into selected grid cell", "rectangular paste CRLF", "whole-block undo and redo", "header paste and row expansion", "all 30 rows in one scrolling sheet", "absolute row 14 paste and preserved scroll", "Log10 targeting and conditional control selection", "arrow navigation across former page boundary", "redundant example sections removed", "transform action aligns with selection fields", "compact method selector opens a large visible dropdown and changes analysis", "browser clipboard event", "bulk paste from inline editor", "inline bulk paste is one undo action", "atomic invalid paste rejection", "ordinary text-field paste", "pasted headers and observations saved", "inline table heading rename", "navigator rename cancellation", "navigator rename on blur", "XY triplicate creation and grouped headers", "clipboard entry into replicate subcolumns", "replicate mean/error graph", "inch canvas controls", "actual-size pixel dimensions", "fit to window scales without changing export size", "restore actual size", "table names and replicates saved", "exact inch SVG export", "two independent fitted curves on mean/error graph", "graph shortcut fits every series", "fitted curves toggle independently of connections", "two fitted series on scatter graph", "XY fitting controls saved"]
     }
     func graphTest(_ folder:URL) async throws -> [String] {
         func js(_ code:String) async throws {_ = try await webView.evaluateJavaScript("(()=>{\(code);return null;})()")}
@@ -994,15 +1139,15 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         _ = try await webView.evaluateJavaScript("document.querySelector('#data_grid [data-rename-column=\"2\"]').click()")
         try await waitUntil("document.querySelector('.column-name-editor') !== null")
         _ = try await webView.evaluateJavaScript("var f=document.querySelector('.column-name-editor');f.value='Canceled';f.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
-        try await waitUntil("document.querySelector('.column-name-editor') === null && document.querySelector('#data_grid [data-rename-column=\"2\"]').textContent.includes('Control')")
+        try await waitUntil("document.querySelector('.column-name-editor') === null && document.querySelector('#data_grid [data-grid-column=\"2\"]').textContent.includes('Control')")
         _ = try await webView.evaluateJavaScript("document.querySelector('#data_grid [data-rename-column=\"2\"]').click();var f=document.querySelector('.column-name-editor');f.value='Vehicle α';f.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))")
-        try await waitUntil("document.querySelector('#data_grid [data-rename-column=\"2\"]').textContent.includes('Vehicle α') && document.getElementById('group1').textContent.includes('Vehicle α')")
+        try await waitUntil("document.querySelector('#data_grid [data-grid-column=\"2\"]').textContent.includes('Vehicle α') && document.getElementById('group1').textContent.includes('Vehicle α')")
         undoEdit()
-        try await waitUntil("document.querySelector('#data_grid [data-rename-column=\"2\"]').textContent.includes('Control')")
+        try await waitUntil("document.querySelector('#data_grid [data-grid-column=\"2\"]').textContent.includes('Control')")
         redoEdit()
-        try await waitUntil("document.querySelector('#data_grid [data-rename-column=\"2\"]').textContent.includes('Vehicle α')")
+        try await waitUntil("document.querySelector('#data_grid [data-grid-column=\"2\"]').textContent.includes('Vehicle α')")
         undoEdit()
-        try await waitUntil("document.querySelector('#data_grid [data-rename-column=\"2\"]').textContent.includes('Control')")
+        try await waitUntil("document.querySelector('#data_grid [data-grid-column=\"2\"]').textContent.includes('Control')")
         let dataImage=try await webView.takeSnapshot(configuration:nil)
         try imageData(dataImage).write(to:folder.appendingPathComponent("editable-headers.png"))
         showFigure()
@@ -1076,7 +1221,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         _ = try await webView.evaluateJavaScript("document.getElementById('add_tutorial').click()")
         try await waitUntil("document.getElementById('layout').value==='multiple' && document.getElementById('method').value==='pca' && document.querySelector('#pca_scree tbody tr')!==null && !document.documentElement.classList.contains('shiny-busy')")
         try await waitUntil("document.getElementById('pca_variable_pick').selectize.items.length===5 && !document.getElementById('pca_variable_pick').selectize.items.includes('SampleID') && document.querySelector('#pca_scores .dataTables_info')?.textContent.includes('12 entries')===true")
-        try await waitUntil("document.querySelector('.version-label')?.textContent.includes('v0.7.1')===true && Object.keys(document.getElementById('graph_view').selectize.options).length===3")
+        try await waitUntil("document.querySelector('.version-label')?.textContent.includes('v0.7.2')===true && Object.keys(document.getElementById('graph_view').selectize.options).length===3")
         try imageData(try await webView.takeSnapshot(configuration:nil)).write(to:folder.appendingPathComponent("pca-analysis.png"))
         for key in ["scores","loadings","scree","preprocessing"] {
             let file=folder.appendingPathComponent("pca-\(key).csv")
@@ -1091,7 +1236,7 @@ final class RDataCraftWindow: NSObject, NSWindowDelegate,
         let file=folder.appendingPathComponent("PCA teaching workflow.rdatacraft")
         nextTestDestination=file;saveAs();try await waitForFile(file)
         let saved=try JSONSerialization.jsonObject(with:Data(contentsOf:file)) as? [String:Any]
-        guard saved?["app_version"] as? String == "0.7.1",let settings=saved?["settings"] as? [String:Any],let selected=settings["pca_variables"] as? String,!selected.contains("SampleID"),selected.contains("CellArea") else {throw HostError.failed("PCA example settings or release version were not saved correctly.")}
+        guard saved?["app_version"] as? String == "0.7.2",let settings=saved?["settings"] as? [String:Any],let selected=settings["pca_variables"] as? String,!selected.contains("SampleID"),selected.contains("CellArea") else {throw HostError.failed("PCA example settings or release version were not saved correctly.")}
         return ["PCA in the shared Help example selector", "PCA walkthrough visible", "PCA example adds 12 observations", "PCA selects measurements without numeric IDs", "three linked PCA views", "four PCA CSV exports", "PCA scores graph", "PCA settings and version saved"]
     }
     func workflowTest() async {

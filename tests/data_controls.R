@@ -107,4 +107,114 @@ s<-pc_defaults();s$layout<-"xy";s$group1<-"Control";s$group2<-"Drug";s$series_st
 renamed<-pc_rename_header_settings(s,before,after)
 check(renamed$group1=="Vehicle" && renamed$group2=="Drug" && pc_series_styles(renamed$series_styles)$Vehicle$color=="#123456", "replicated XY header rename keeps the selected regression series and its styling")
 check(identical(pc_rename_header_settings(s,before,before[c(1,4,5,2,3)]),s), "moving XY series does not relabel analysis references")
+
+# Deleting one of the compared groups must never silently test a different pair.
+groups <- pc_check_table(data.frame(A = 1:4, B = 2:5, C = 3:6))
+edit <- pc_grid_edit(groups, "column", "delete_columns", 1, 2, 4, 1)
+h <- pc_history_record(NULL, pc_table_text(groups), edit$label, "column")
+h <- pc_track_removed_groups(h, groups, edit$table, "column", edit$label)
+remaining <- pc_normalize(edit$table, "column")
+pair <- pc_analysis_group_choices(remaining, "paired", "selected", "B", "A", h$removed_groups)
+reverse <- pc_analysis_group_choices(remaining, "welch", "selected", "C", "B", h$removed_groups)
+check(identical(h$removed_groups, "B") && pair$first == "B" && pair$second == "A" &&
+    "Missing group: B" %in% names(pair$first_choices) && identical(pair$second_choices, remaining$groups) &&
+    errors(pc_analyze(remaining, "paired", pair$first, pair$second)),
+  "a deleted comparison group stays visibly missing instead of silently running a different test")
+check(reverse$first == "C" && reverse$second == "B" && "Missing group: B" %in% names(reverse$second_choices),
+  "an inactive view selecting the deleted group second retains its comparison direction")
+fallback <- pc_analysis_group_choices(remaining, "anova", "selected", "B", "B", h$removed_groups)
+check(fallback$first == "A" && fallback$second == "C" && identical(fallback$first_choices, remaining$groups),
+  "all-group methods get valid defaults when a hidden selector refers to a deleted group")
+defaults <- pc_analysis_group_choices(remaining, "paired", "selected", "Control", "Treatment A", NULL)
+check(defaults$first == "A" && defaults$second == "C" && identical(defaults$second_choices, remaining$groups),
+  "fresh worksheets keep the ordinary first and second group defaults")
+undo <- pc_history_step(h, pc_table_text(edit$table), "undo", "column")
+restored <- pc_track_removed_groups(undo$history, edit$table, undo$table, "column", undo$label)
+again <- pc_analysis_group_choices(pc_normalize(undo$table, "column"), "paired", "selected", pair$first, pair$second, restored$removed_groups)
+check(!length(restored$removed_groups) && again$first == "B" && again$second == "A" &&
+    identical(again$first_choices, names(groups)),
+  "Undo makes the original selected group available again without a missing label")
+redo <- pc_history_step(restored, pc_table_text(undo$table), "redo", "column")
+check(identical(pc_track_removed_groups(redo$history, undo$table, redo$table, "column", redo$label)$removed_groups, "B"),
+  "Redo restores the missing group warning")
+check(!length(pc_track_removed_groups(h, edit$table, groups, "column", "replace pasted data")$removed_groups) &&
+    !length(pc_track_removed_groups(pc_history(), groups, edit$table, "column", "paste cells")$removed_groups),
+  "pasted headings and table replacement do not create missing comparison choices")
+xy <- pc_edit_series(replicates, "xy", "delete", "Control")
+history <- pc_track_removed_groups(pc_history(), replicates, xy, "xy", "delete series Control")
+pick <- function(method, scope) pc_analysis_group_choices(pc_normalize(xy, "xy"), method, scope, "Control", "Drug", history$removed_groups)
+check(identical(history$removed_groups, "Control") &&
+    "Missing series: Control" %in% names(pick("fourpl", "selected")$first_choices) &&
+    pick("linear", "all")$first == "Drug" && pick("pearson", "all")$first == "Control",
+  "a removed XY replicate block affects only explicitly selected fits and correlations")
+
+shiny::testServer(app, {
+  tab <- pc_check_table(data.frame(A = 1:4, B = c(5,6,9,8), C = c(3,5,6,7)))
+  s <- pc_defaults(); s$method <- "paired"; s$group1 <- "B"; s$group2 <- "A"
+  reverse <- s; reverse$group1 <- "C"; reverse$group2 <- "B"
+  omnibus <- s; omnibus$method <- "anova"
+  views(list(V1 = pc_view(s), V2 = pc_view(reverse), V3 = pc_view(omnibus)))
+  raw(tab); document_open(TRUE)
+  do.call(session$setInputs, s); session$flushReact()
+  original <- analysis_state()$value$p
+  messages <- new.env()
+  session$sendInputMessage <- function(id, message) {
+    if (id %in% c("group1", "group2")) messages[[id]] <- message
+  }
+  switch_view <- function(id) {
+    session$setInputs(graph_view = id)
+    target <- isolate(restoring_settings())
+    if (!is.null(target)) do.call(session$setInputs, target)
+    session$flushReact()
+  }
+  missing_b <- function(message) identical(message$value, "B") && grepl("Missing group: B", message$options, fixed = TRUE)
+  session$setInputs(grid_edit = c(grid_identity(), list(action = "delete_columns", row = 1, column = 2, rows = 4, columns = 1)))
+  check(missing_b(messages$group1) && !is.null(analysis_state()$error),
+    "the server leaves a removed first group selected with a warning")
+  switch_view("V2")
+  check(missing_b(messages$group2) && messages$group1$value == "C" && !is.null(analysis_state()$error),
+    "switching linked views preserves the warning on the correct selector")
+  switch_view("V3")
+  check(messages$group1$value %in% names(raw()) && is.null(analysis_state()$error),
+    "a linked ANOVA view still calculates using the remaining groups")
+  switch_view("V1")
+  session$setInputs(undo_data = 1)
+  check(identical(raw(), tab) && messages$group1$value == "B" && !missing_b(messages$group1) &&
+      is.finite(original) && identical(analysis_state()$value$p, original),
+    "Undo restores the original paired test including its exact P value")
+  session$setInputs(redo_data = 1)
+  check(missing_b(messages$group1) && !is.null(analysis_state()$error),
+    "Redo cannot silently substitute a different paired comparison")
+  reloaded <- pc_decode_project(snapshot())
+  restore_project(reloaded, "Deleted comparison")
+  session$flushReact()
+  check(!length(data_history()$D1$undo) && !length(data_history()$D1$redo) && missing_b(messages$group1) && !is.null(analysis_state()$error),
+    "reopening a saved view does not retarget a missing compared column")
+  do.call(session$setInputs, reloaded$settings)
+  session$flushReact()
+  session$setInputs(add_row = 1)
+  check(missing_b(messages$group1) && !is.null(analysis_state()$error),
+    "editing a reopened table retains missing selections")
+  session$setInputs(method = "anova")
+  check(messages$group1$value %in% names(raw()), "switching to an all-group method replaces a hidden missing selection")
+})
+shiny::testServer(app, {
+  s <- pc_defaults(); s$layout <- "xy"; s$method <- "linear"; s$graph <- "scatter"
+  s$group1 <- "A"; s$group2 <- "B"
+  original <- pc_check_table(data.frame(X=1:3, A=c(3,4.1,5), B=c(6,7.2,8)))
+  raw(original); document_open(TRUE)
+  do.call(session$setInputs, s)
+  session$setInputs(new_group_name="X",confirm_add_group=1)
+  check(identical(raw(), original), "adding a Y series with the X name cannot erase the X values")
+  single <- original
+  names(single) <- c("Signal [rep 1]", "A [rep 1]", "B [rep 1]")
+  raw(single)
+  session$setInputs(new_group_name="Signal",confirm_add_group=2)
+  check(identical(raw(), single), "a generated replicate heading cannot overwrite the X values")
+  session$setInputs(new_group_name="New",confirm_add_group=3)
+  check(ncol(raw()) == 4 && names(raw())[4] == "New [rep 1]" && identical(raw()[1:3], single),
+    "appending to explicitly numbered single replicates preserves their format")
+  check(identical(names(pc_rename_header(raw(), "xy", 4, "Probe"))[4], "Probe [rep 1]"),
+    "a new series can be renamed without losing single replicate markers")
+})
 cat(checks,"data-control checks passed.\n")

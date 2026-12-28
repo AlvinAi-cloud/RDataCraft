@@ -27,7 +27,7 @@ pc_chrome <- function() {
   tagList(
     div(class = "application-bar", div(class = "app-brand", pc_icon("graph"), strong("RDataCraft")),
         span("Scientific plotting & statistics", class = "application-description"),
-        span(if(identical(Sys.getenv("RDATACRAFT_PORTABLE"),"1") && !nzchar(Sys.getenv("RDATACRAFT_NATIVE_HOST"))) "v0.7.1 · Portable" else "v0.7.1 · Desktop", class = "version-label")),
+        span(if(identical(Sys.getenv("RDATACRAFT_PORTABLE"),"1") && !nzchar(Sys.getenv("RDATACRAFT_NATIVE_HOST"))) "v0.7.2 · Portable" else "v0.7.2 · Desktop", class = "version-label")),
     tags$dialog(id = "create_dialog", `aria-labelledby` = "create_heading",
       h2(id = "create_heading", "What would you like to create?"),
       p("A study holds your data tables, linked analyses, graphs, and figure layouts."),
@@ -84,8 +84,16 @@ pc_project_navigator <- function(book, active, view, page, query = "") {
           div(class = "view-links", link("Analysis", id, vid, "analysis", "analysis"), link("Graph", id, vid, "figure", "graph")))))
     }))
 }
-pc_header_button <- function(name,column) tags$button(type="button",class="column-name-button",`data-rename-column`=column,
-  `aria-label`=paste("Rename column",name),title="Click to rename. Enter saves; Escape cancels.",span(name),span(class="column-edit-mark",`aria-hidden`="true"))
+pc_column_select <- function(name, column) {
+  tags$button(type="button", class="grid-column", `data-grid-column`=column,
+    `aria-pressed`="false", `aria-label`=paste("Select column", name),
+    title="Select this column. Drag or Shift-click for more columns.", name)
+}
+pc_header_button <- function(name, column) {
+  span(class="column-heading", pc_column_select(name, column),
+    tags$button(type="button", class="column-edit-mark", `data-rename-column`=column,
+      `aria-label`=paste("Rename column", name), title="Rename column. Enter saves and Escape cancels."))
+}
 pc_grid_header <- function(tab,layout) {
   if(layout=="xy") {header <- pc_xy_grid_header(tab); if(!is.null(header)) return(header)}
   tags$table(class="display",tags$thead(tags$tr(lapply(seq_along(tab),function(i) tags$th(pc_header_button(names(tab)[i],i))))))
@@ -95,7 +103,7 @@ pc_xy_grid_header <- function(tab) {
   if (spec$n == 1L) return(NULL)
   tags$table(class = "display", tags$thead(
     tags$tr(tags$th(pc_header_button(names(tab)[1],1), rowspan = 2), lapply(seq_along(spec$groups), function(i) tags$th(pc_header_button(spec$groups[i],2+(i-1)*spec$n), colspan = spec$n))),
-    tags$tr(lapply(spec$replicate, function(i) tags$th(paste("Rep", i))))))
+    tags$tr(lapply(seq_along(spec$replicate), function(i) tags$th(pc_column_select(paste("Rep", spec$replicate[i]), i+1L))))))
 }
 
 pc_template_preview <- function(layout, example = TRUE, xy_replicates = 1L) {
@@ -111,4 +119,45 @@ pc_template_preview <- function(layout, example = TRUE, xy_replicates = 1L) {
     p(class = "template-foot", if (isTRUE(example)) "Preview of example observations." else "Blank template; — means missing. Category counts start at zero.",
       " The table creates a linked analysis and graph view."),
     p(class = "template-method", strong("Starting analysis: "), names(pc_methods(layout))[match(method, pc_methods(layout))]))
+}
+
+# Keep deleted series names with the worksheet's session history. A deleted
+# selection should still identify the original series when Undo brings it back.
+pc_track_removed_groups <- function(history, before, after, layout, label) {
+  if (!layout %in% c("column", "xy") || identical(names(before), names(after))) return(history)
+  if (label %in% c("import data", "replace pasted data")) {
+    history$removed_groups <- NULL
+    return(history)
+  }
+  removed <- history$removed_groups
+  # A step through history uses the original edit label, even in reverse.
+  deleting <- ncol(before) > ncol(after) && grepl("^(delete|insert|add) ", label)
+  if (!deleting && !length(removed)) return(history)
+  if (deleting) removed <- union(removed, pc_table_series(before, layout))
+  removed <- setdiff(removed, pc_table_series(after, layout))
+  history$removed_groups <- if (length(removed)) removed else NULL
+  history
+}
+
+# Preserve an explicit choice only where the user can change it. Tests across
+# all groups still require a valid default for their hidden selectors.
+pc_analysis_group_choices <- function(n, method, fit_scope, first, second, removed = character()) {
+  groups <- n$groups
+  pair <- n$layout == "column" && method %in% c("welch", "student", "paired", "mann", "signedrank")
+  selected <- pair || (n$layout == "column" && method == "onesample") ||
+    (n$layout == "xy" && (method %in% c("pearson", "spearman") ||
+      (!identical(fit_scope, "all") && length(pc_fit_parameters(method)) > 0L)))
+  choices <- function(value, visible) {
+    if (!visible || !length(value) || !nzchar(value) || !value %in% removed || value %in% groups) return(groups)
+    prefix <- if (n$layout == "xy") "Missing series: " else "Missing group: "
+    c(setNames(groups, groups), setNames(value, paste0(prefix, value)))
+  }
+  a <- choices(first, selected)
+  b <- choices(second, pair)
+  if (is.null(first) || !first %in% a) first <- if (length(groups)) groups[1] else ""
+  if (is.null(second) || !second %in% b || (!pair && identical(first, second))) {
+    alternatives <- setdiff(groups, first)
+    second <- if (length(alternatives)) alternatives[1] else if (length(groups)) groups[1] else ""
+  }
+  list(first = first, second = second, first_choices = a, second_choices = b)
 }

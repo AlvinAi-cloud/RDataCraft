@@ -3,8 +3,8 @@
 import argparse,json,os,signal,socket,subprocess,sys,tempfile,threading,time,urllib.request
 from pathlib import Path
 import gi
-gi.require_version('Gtk','3.0');gi.require_version('WebKit2','4.1')
-from gi.repository import Gtk,Gio,GLib,WebKit2
+gi.require_version('Gtk','3.0');gi.require_version('Gdk','3.0');gi.require_version('WebKit2','4.1')
+from gi.repository import Gtk,Gdk,Gio,GLib,WebKit2
 BACKEND=Path(os.environ.get('RDATACRAFT_BACKEND',Path(__file__).resolve().parents[2]))
 VERSION=json.loads((BACKEND/'config/release.json').read_text())['version']
 
@@ -22,7 +22,7 @@ class Window(Gtk.ApplicationWindow):
    for text,callback in items:
     button=Gtk.MenuItem(label=text);button.connect('activate',lambda _,f=callback:f());sub.append(button)
   menu('File',[('New study',lambda:app.open_window(new=True)),('Open study…',self.open_dialog),('Import data…',lambda:self.open_dialog(True)),('Save',self.save),('Save As…',lambda:self.save(True)),('Close window',self.close)])
-  menu('Edit',[(x,lambda c=x:self.web.execute_editing_command(c)) for x in ['Undo','Redo','Cut','Copy','Paste','SelectAll']])
+  menu('Edit',[(x,lambda c=x:self.edit(c)) for x in ['Undo','Redo','Cut','Copy','Paste','SelectAll']])
   menu('View',[(label,lambda c=command:self.command(c)) for label,command in [('Data table','data'),('Analysis','analysis'),('Graph','figure'),('Figure settings','inspector'),('Figure layout','layout')]])
   menu('AI',[('AI Assistant',lambda:self.command('assistant')),('Accounts and Models…',lambda:self.command('ai-accounts'))])
   menu('Help',[('Examples & analysis guide',lambda:self.command('help')),('Check for Updates…',lambda:self.command('check-updates')),('About RDataCraft',lambda:self.alert(f'RDataCraft v{VERSION}\nScientific plotting and statistics powered by R.\nGPL-3.0; notices included with the app.'))])
@@ -63,6 +63,32 @@ class Window(Gtk.ApplicationWindow):
   self.web.evaluate_javascript(code,-1,None,None,None,done,None)
  def send(self,value):self.js('window.RDataCraftDesktop.receive('+json.dumps(value)+')')
  def command(self,name):self.send(dict(type='command',name=name))
+ def edit(self,command):
+  # A grid range need not be a WebKit text selection. Keep WebKit's usual
+  # editing behavior in text fields and outside the visible data table.
+  query={'Copy':'copyText()', 'Paste':'canPaste()', 'SelectAll':'selectAll()'}.get(command)
+  if not query:return self.web.execute_editing_command(command)
+  def active():return not self.stopping and self.trusted(self.web.get_uri())
+  def paste(clipboard,text,*_):
+   if not active():return
+   if text is None:self.js('window.RDataCraftGrid?.noText()')
+   else:self.js('window.RDataCraftGrid?.pasteNative('+json.dumps(text)+')')
+  def selected(value,error):
+   if not active():return
+   if error or value is None or value is False:self.web.execute_editing_command(command)
+   elif command=='Copy':self.copy_cells(value)
+   elif command=='Paste':
+    # Only the native menu action reads the clipboard, never a page request.
+    self.get_clipboard(Gdk.SELECTION_CLIPBOARD).request_text(paste,None)
+  if active():self.js('window.RDataCraftGrid?.'+query,selected)
+ def copy_cells(self,text):
+  ok=False
+  if isinstance(text,str) and text and '\0' not in text:
+   try:
+    self.get_clipboard(Gdk.SELECTION_CLIPBOARD).set_text(text,-1)
+    ok=True
+   except (GLib.Error,RuntimeError,ValueError):pass
+  self.js('window.RDataCraftGrid?.copyResult('+json.dumps(ok)+')')
  def policy(self,view,decision,kind):
   if kind in (WebKit2.PolicyDecisionType.NAVIGATION_ACTION,WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION):
    action=decision.get_navigation_action();url=action.get_request().get_uri()
@@ -103,6 +129,8 @@ class Window(Gtk.ApplicationWindow):
     if name=='new':self.app.open_window(new=True)
     elif name=='open':self.open_dialog()
     elif name=='import':self.open_dialog(True)
+   elif kind=='grid-save-cancelled':self.saving_close=False;self.close_after_save=None;self.force_save=False
+   elif kind=='copy-cells':self.copy_cells(body.get('text'))
    elif kind=='vector':self.send(dict(type='vector-result',ok=False,message='On Ubuntu, export SVG or PDF to transfer a vector figure.'))
   except (ValueError,TypeError):return
  def open_dialog(self,importing=False):

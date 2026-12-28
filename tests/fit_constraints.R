@@ -4,6 +4,10 @@ fail<-function(expr)inherits(tryCatch(force(expr),error=identity),'error')
 s<-pc_defaults();s$layout<-'xy';s$method<-'linear';s$graph<-'scatter';s$group1<-'Y'
 tab<-data.frame(X=as.character(1:20),Y=as.character(2+3*(1:20)+sin(1:20)*.2));n<-pc_normalize(tab,'xy')
 s$fit_constraints<-'{"linear":{"intercept":{"fixed":0},"slope":{"lower":0,"upper":4}}}'
+overrides <- s
+overrides$fit_constraints <- '{"linear":{"groups":{"B":{"slope":{"fixed":1}},"C":{"slope":{"fixed":2}}}}'
+check(fail(pc_rename_fit_groups(overrides,c("A","C"),c("A","B"))), "renaming a curve cannot merge its fit with a deleted series")
+check(fail(pc_rename_fit_groups(overrides,c("A","C"),c("B","C"))), "unconstrained curves cannot acquire a missing series override by renaming")
 r<-pc_analyze(n,'linear','Y',options=s)
 check(r$parameters$estimate[1]==0 && is.na(r$parameters$se[1]),'fixed intercept is exact and has no estimated SE')
 check(r$parameters$estimate[2]>=0&&r$parameters$estimate[2]<=4,'slope obeys requested bounds')

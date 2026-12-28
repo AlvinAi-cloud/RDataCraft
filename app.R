@@ -38,7 +38,7 @@ ui <- fluidPage(
   tags$head(tags$title("RDataCraft"),
             tags$link(rel = "stylesheet", href = "rdatacraft.css"),
             tags$link(rel = "stylesheet", href = "craft.css"),
-            tags$script(src = "rdatacraft.js"), tags$script(src="dropdowns.js"), tags$script(src="graph-editor.js"), tags$script(src="layout-editor.js"),tags$script(src="assistant.js")),
+            tags$script(src = "grid.js"), tags$script(src = "rdatacraft.js"), tags$script(src="dropdowns.js"), tags$script(src="graph-editor.js"), tags$script(src="layout-editor.js"),tags$script(src="assistant.js")),
   div(style="display:none", lapply(c("title_size","axis_title_size","axis_tick_size","text_color","axis_color","axis_line_width","point_shape","line_width","override_x_title","override_y_title","series_styles","x_tick_step","y_tick_step","x_tick_angle","ref_x","ref_y","pca_variables"),function(key) {
     value <- pc_defaults()[[key]]
     if(is.logical(value)) checkboxInput(key,key,value) else if(is.numeric(value)) numericInput(key,key,value) else textInput(key,key,value)
@@ -178,7 +178,7 @@ ui <- fluidPage(
                 div(class = "inspector-foot", "Tip: choose your test in Analysis. Figures and results update together.")))),
           tabPanel("Data", value = "data",
             div(class = "page-heading", div(div(class = "eyebrow", "START WITH YOUR OBSERVATIONS"), h1(uiOutput("data_heading", inline = TRUE)),
-              p("Copy a range in Excel, click the first destination cell and press ⌘V or Ctrl+V. The table expands automatically."))),
+              p("Drag across cells, row numbers or column headers to select. Use the pencil to rename a column. Paste with ⌘V or Ctrl+V."))),
             div(class = "data-toolbar card-surface",
               selectInput("layout", "Table layout", setNames(unname(pc_layouts()), sub(" ·.*", "", names(pc_layouts())))),
               fileInput("import_data", "Import data", accept = c(".csv", ".tsv", ".txt", ".xlsx"), buttonLabel = "Choose file", placeholder = "CSV, TSV or Excel"),
@@ -190,12 +190,22 @@ ui <- fluidPage(
                       downloadButton("export_data", "Export CSV", class = "btn-outline-secondary"))),
                   uiOutput("data_note"),
                   div(class = "grid-paste-tools",
-                    span(id = "grid_selection", role = "status", `aria-live` = "polite", "Select a cell to paste"),
+                    div(class = "grid-actions", role = "group", 'aria-label' = "Edit selected cells",
+                      tags$button(id="grid_copy", type="button", title="Copy selected values to a worksheet or Excel (⌘C or Ctrl+C)", disabled="disabled", "Copy"),
+                      tags$button(id="grid_copy_headers", type="button", title="Copy selected cells and their column names", disabled="disabled", "Copy with headers"),
+                      tags$button(id="grid_clear", type="button", title="Clear selected values and keep the rows (Delete or Backspace)", disabled="disabled", "Clear cells"),
+                      tags$button(id="grid_insert_above", type="button", title="Insert as many rows as selected above the selection", disabled="disabled", "Insert above"),
+                      tags$button(id="grid_insert_below", type="button", title="Insert as many rows as selected below the selection", disabled="disabled", "Insert below"),
+                      tags$button(id="grid_delete_rows", type="button", title="Select row numbers to delete whole rows", disabled="disabled", "Delete rows"),
+                      tags$button(id="grid_insert_left", type="button", title="Insert before the selected columns", hidden="hidden", disabled="disabled", "Insert left"),
+                      tags$button(id="grid_insert_right", type="button", title="Insert after the selected columns", hidden="hidden", disabled="disabled", "Insert right"),
+                      tags$button(id="grid_delete_columns", type="button", title="Remove selected columns and their values", hidden="hidden", disabled="disabled", "Delete columns")),
                     tags$label("First pasted row",
                       tags$select(id = "grid_paste_headers", title = "Use Auto-detect for text headings above measurements in row 1. An override applies to the next paste.",
                         tags$option(value = "auto", "Auto-detect"),
                         tags$option(value = "data", "Data"),
                         tags$option(value = "headers", "Column names")))),
+                  span(id = "grid_selection", role = "status", 'aria-live' = "polite", "Select a cell or row"),
                   DT::DTOutput("data_grid")),
             div(class = "card-surface transform-card", h3("Transform observations into a new worksheet"),
                 p("The source worksheet is preserved. Choose which measurements change; labels and unselected columns remain unchanged."),
@@ -289,7 +299,7 @@ ui <- fluidPage(
                 fileInput("open_project", "Project file", accept = c(".rdcraft", ".rdatacraft", ".json", ".plotcraft"), placeholder = "Choose a RDataCraft project"),
                 downloadButton("save_project_copy", "Save current project", class = "btn-primary")),
               div(class = "card-surface", h3("About this version"),
-                  p("RDataCraft v0.7.1 · Scientific plotting and statistics"),
+                  p("RDataCraft v0.7.2 · Scientific plotting and statistics"),
                   p("R-powered data analysis and publication-ready figures for Mac and Windows."),
                   p("Six table types including PCA, named worksheets, matched and independent group tests, factorial ANOVA, correlation, dose-response fitting, survival analysis, categorical tests, diagnostic graphs, and reproducible reports."),
                   p("Treat each row as an independent experimental unit unless using a paired test. Technical replicates must not be counted as independent biological replicates."),
@@ -361,6 +371,7 @@ server <- function(input, output, session) {
       stop("This edit would exceed the saved table limit of 5 million characters. Split the data across worksheets.", call. = FALSE)
     all <- isolate(data_history()); id <- isolate(active_sheet())
     all[[id]] <- pc_history_record(all[[id]], previous, label, current_layout())
+    all[[id]] <- pc_track_removed_groups(all[[id]], isolate(raw()), tab, current_layout(), label)
     sync_header_refs(isolate(raw()), tab, label)
     document_open(TRUE)
     data_history(all); raw(tab)
@@ -371,7 +382,8 @@ server <- function(input, output, session) {
     result <- pc_history_step(all[[id]], pc_table_text(isolate(raw())), direction, current_layout())
     if (is.null(result)) return()
     sync_header_refs(isolate(raw()), result$table, result$label)
-    all[[id]] <- result$history; data_history(all); raw(result$table)
+    all[[id]] <- pc_track_removed_groups(result$history, isolate(raw()), result$table, current_layout(), result$label)
+    data_history(all); raw(result$table)
   }
   observeEvent(input$undo_data, tryCatch(step_data("undo"), error = notify_error))
   observeEvent(input$redo_data, tryCatch(step_data("redo"), error = notify_error))
@@ -414,6 +426,16 @@ server <- function(input, output, session) {
     list(sheet = active_sheet(), generation = grid_generation(), blank = all(is.na(raw())),
          token = digest::digest(list(raw(), active_sheet(), layout, grid_generation()), algo = "xxhash64"))
   })
+  # Only evaluated when a paste or insertion needs new headings. A generated
+  # series name must not reactivate a deleted group's fit or styling.
+  reserved_headers <- function() {
+    c(data_history()[[active_sheet()]]$removed_groups, unlist(lapply(view_book(), function(view) {
+      s <- view$settings
+      c(s$group1, s$group2, s$xy_compare_group1, s$xy_compare_group2, names(pc_series_styles(s$series_styles)),
+        unlist(lapply(pc_fit_constraints(s$fit_constraints), function(fit) names(fit$groups))),
+        s$pca_label_column, s$pca_group_column, if (nzchar(s$pca_variables)) jsonlite::fromJSON(s$pca_variables))
+    })))
+  }
   observeEvent(input$grid_paste, {
     paste <- input$grid_paste
     tryCatch({
@@ -421,7 +443,7 @@ server <- function(input, output, session) {
       if (!identical(paste$sheet, identity$sheet) || !identical(paste$token, identity$token))
         stop("The table changed before the paste arrived. Select a cell and paste again.")
       block <- pc_grid_paste(raw(), paste$text, paste$row, paste$column, current_layout(),
-                             if (is.null(paste$headers)) "auto" else paste$headers)
+                             if (is.null(paste$headers)) "auto" else paste$headers, reserved = reserved_headers())
       changed <- commit_data(block$table, "paste cells")
       message <- sprintf("Pasted %d %s × %d %s%s", block$rows, if (block$rows == 1L) "row" else "rows",
                          block$columns, if (block$columns == 1L) "column" else "columns",
@@ -433,6 +455,32 @@ server <- function(input, output, session) {
     }, error = function(e) {
       notify_error(e)
       session$sendCustomMessage("rdatacraft-paste-result", list(ok = FALSE, sheet = paste$sheet, generation = paste$generation, message = paste("Paste rejected:", conditionMessage(e))))
+    })
+  })
+  observeEvent(input$grid_edit, {
+    edit <- input$grid_edit
+    if (!is.list(edit)) edit <- list()
+    tryCatch({
+      identity <- grid_identity()
+      # Avoid R's partial $ matching of a missing row to rows (or column to columns).
+      fields <- c("sheet", "generation", "token", "action", "row", "column", "rows", "columns")
+      if (anyDuplicated(names(edit)) || !all(fields %in% names(edit)))
+        stop("Select a range inside the current table.")
+      if (!document_open() || !identical(edit$sheet, identity$sheet) ||
+          !is.numeric(edit$generation) || !isTRUE(edit$generation == identity$generation) ||
+          !identical(edit$token, identity$token))
+        stop("The table changed. Select the cells again before editing.")
+      block <- pc_grid_edit(raw(), current_layout(), edit$action, edit$row, edit$column, edit$rows, edit$columns,
+                            reserved = reserved_headers())
+      changed <- commit_data(block$table, block$label)
+      session$sendCustomMessage("rdatacraft-grid-edit-result", list(ok = TRUE,
+        sheet = identity$sheet, generation = identity$generation, token = grid_identity()$token,
+        action = edit$action, row = block$row, column = block$column, rows = block$rows, columns = block$columns,
+        message = if (changed) block$message else "These cells are already blank."))
+    }, error = function(e) {
+      notify_error(e)
+      session$sendCustomMessage("rdatacraft-grid-edit-result", list(ok = FALSE, sheet = edit$sheet,
+        generation = edit$generation, action = edit$action, message = paste("Table unchanged.", conditionMessage(e))))
     })
   })
   replacement_message <- reactiveVal("Paste a header row and measurements, then replace. Undo restores the previous table.")
@@ -492,14 +540,24 @@ server <- function(input, output, session) {
     }
     commit_data(tab, "add row")
   })
-  observeEvent(input$add_group, showModal(modalDialog(title = if (current_layout() == "xy") "Add a Y series" else "Add a data column", textInput("new_group_name", "Column / series name", paste("Group", ncol(raw()) + 1L)), footer = tagList(modalButton("Cancel"), actionButton("confirm_add_group", "Add", class = "btn-primary")))))
+  observeEvent(input$add_group, {
+    number <- ncol(raw()) + 1L
+    unavailable <- sub(" \\[rep [0-9]+\\]$", "", c(names(raw()), reserved_headers()))
+    while (paste("Group", number) %in% unavailable) number <- number + 1L
+    showModal(modalDialog(title = if (current_layout() == "xy") "Add a Y series" else "Add a data column",
+      textInput("new_group_name", "Column / series name", paste("Group", number)),
+      footer = tagList(modalButton("Cancel"), actionButton("confirm_add_group", "Add", class = "btn-primary"))))
+  })
   observeEvent(input$confirm_add_group, tryCatch({
     if (identical(current_layout(), "survival")) stop("Survival tables use exactly three columns: Time, Status, and Group.")
     tab <- raw(); name <- trimws(input$new_group_name)
     if (identical(current_layout(), "xy")) {
       spec <- pc_xy_structure(tab)
       if (!nzchar(name) || name %in% spec$groups || grepl(" \\[rep [0-9]+\\]$", name) || ncol(tab) + spec$n > 50) stop("Choose a new series name that fits the 50-column limit.")
-      for (i in seq_len(spec$n)) tab[[if (spec$n == 1L) name else paste0(name, " [rep ", i, "]")]] <- NA_character_
+      headers <- if (endsWith(names(tab)[2L], " [rep 1]")) paste0(name, " [rep ", seq_len(spec$n), "]") else name
+      if (any(c(name, headers) %in% names(tab))) stop("Choose a series name different from X and the existing Y columns.")
+      for (header in headers) tab[[header]] <- NA_character_
+      pc_xy_structure(tab)
       commit_data(tab, "add Y series"); removeModal(); return()
     }
     if (!nzchar(name) || name %in% names(tab) || ncol(tab) >= 50) stop("Choose a unique nonempty header (up to 50 columns).")
@@ -554,11 +612,11 @@ server <- function(input, output, session) {
   },error=function(e) {notify_error(e);session$sendCustomMessage("rdatacraft-header",list(ok=FALSE,message=conditionMessage(e)))}))
   output$data_grid <- DT::renderDT({
     header <- pc_grid_header(raw(),current_layout())
-    DT::datatable(raw(), rownames = FALSE, editable = "cell", selection = "none", escape = TRUE, container = header,
-      callback = DT::JS(paste0("window.RDataCraftGrid.bind(table,", jsonlite::toJSON(grid_identity(), auto_unbox = TRUE), ");")),
+    DT::datatable(raw(), rownames = FALSE, selection = "none", escape = TRUE, container = header,
+      callback = DT::JS(paste0("window.RDataCraftGrid.bind(table,", jsonlite::toJSON(c(grid_identity(), list(headers = as.list(names(raw())),
+        layout = current_layout(), rules = pc_grid_column_rules(raw(), current_layout()))), auto_unbox = TRUE), ");")),
       options = list(paging = FALSE, lengthChange = FALSE, searching = FALSE, ordering = FALSE,
                      scrollX = TRUE, scrollY = "55vh", scrollCollapse = TRUE, dom = "ti",
-                     createdRow = DT::JS("function(row, data, index) { row.cells[0].dataset.rowNumber = index + 1; }"),
                      language = list(emptyTable = "Add observations to begin.")))
   }, server = TRUE)
   output$xy_fit_scope_note <- renderText({
@@ -598,13 +656,29 @@ server <- function(input, output, session) {
     if (is.null(graph) || !graph %in% graphs) graph <- unname(graphs)[1]
     first <- if (!is.null(restore)) restore$group1 else isolate(input$group1)
     second <- if (!is.null(restore)) restore$group2 else isolate(input$group2)
-    if (is.null(first) || !first %in% n$groups) first <- if (length(n$groups)) n$groups[1] else ""
-    if (is.null(second) || !second %in% n$groups) second <- if (length(n$groups)) n$groups[min(2, length(n$groups))] else ""
+    scope <- if (!is.null(restore)) restore$fit_scope else isolate(input$fit_scope)
+    removed <- data_history()[[active_sheet()]]$removed_groups
+    # A saved linked view can refer to a deleted series even after session
+    # history is gone. Preserve explicit choices when restoring that view.
+    if (!is.null(restore) && n$layout %in% c("column", "xy")) {
+      missing <- setdiff(c(first, second), c("", n$groups))
+      if (length(setdiff(missing, removed))) {
+        history <- data_history()
+        sheet <- active_sheet()
+        if (is.null(history[[sheet]])) history[[sheet]] <- pc_history()
+        removed <- union(removed, missing)
+        history[[sheet]]$removed_groups <- removed
+        data_history(history)
+      }
+    }
+    selection <- pc_analysis_group_choices(n, method, scope, first, second, removed)
+    first <- selection$first
+    second <- selection$second
     updateSelectInput(session, "graph", choices = graphs, selected = graph)
     updateSelectInput(session, "method", choices = pc_analysis_choices(n$layout), selected = method)
     updateSelectInput(session, "transform_control", choices = n$groups)
-    updateSelectInput(session, "group1", choices = n$groups, selected = first)
-    updateSelectInput(session, "group2", choices = n$groups, selected = second)
+    updateSelectInput(session, "group1", choices = selection$first_choices, selected = first)
+    updateSelectInput(session, "group2", choices = selection$second_choices, selected = second)
     for(i in 1:2) {
       key<-paste0("xy_compare_group",i)
       chosen<-if(!is.null(restore)) restore[[key]] else isolate(input[[key]])
@@ -619,6 +693,19 @@ server <- function(input, output, session) {
       restoring_settings(restore); pending(NULL)
     }
   }, ignoreInit = FALSE)
+  # Switching from a selected series to an all-group analysis hides the
+  # picker. Supply a valid default for the hidden field in that case only.
+  observeEvent(list(input$method, input$fit_scope), {
+    if (!length(input$layout) || !length(input$method) || !is.null(restoring_settings()) || identical(input$method, "advanced_r") ||
+        !input$layout %in% c("column", "xy") || !input$method %in% pc_methods(input$layout)) return()
+    groups <- tryCatch(pc_table_series(raw(), input$layout), error = function(e) NULL)
+    if (!length(groups) || !length(input$group1) || !length(input$group2) ||
+        all(c(input$group1, input$group2) %in% groups)) return()
+    picks <- pc_analysis_group_choices(list(groups=groups, layout=input$layout), input$method, input$fit_scope,
+      input$group1, input$group2, c(input$group1,input$group2))
+    if (!identical(picks$first, input$group1)) updateSelectInput(session, "group1", choices=groups, selected=picks$first)
+    if (!identical(picks$second, input$group2)) updateSelectInput(session, "group2", choices=groups, selected=picks$second)
+  }, ignoreInit = TRUE)
   observeEvent(list(input$layout, input$graph), {
     numeric_x <- input$layout %in% c("xy", "survival", "multiple") || input$graph %in% c("histogram", "ecdf", "qq", "density")
     if (!numeric_x) {updateTextInput(session, "x_min", value = ""); updateTextInput(session, "x_max", value = "")}

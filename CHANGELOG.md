@@ -1,3 +1,11 @@
+# v0.7.2
+
+- Select cells, rows or columns by dragging or Shift-clicking. Copy values with or without column names into another worksheet or Excel.
+- Insert or delete multiple rows or columns in one step. Clear selected values without shifting cells. Undo or redo each edit as a block.
+- Use the pencil beside a header to rename a column. Type to replace a cell, double-click to edit it and press Tab or Enter to move.
+- Keep XY replicates together when inserting or deleting Y series. Protect X and required fields in structured tables.
+- Flag deleted groups and PCA variables in linked analyses so you can choose a replacement or undo the deletion.
+
 # v0.7.1
 
 - Paste Excel ranges directly into a selected cell. Keep focus after redraws, grow the grid, highlight the changed block and undo it in one step.

@@ -4,6 +4,7 @@ check<-function(x,label) {if(!isTRUE(x)) stop('FAIL: ',label,call.=FALSE);checks
 topics<-pc_help_topics()
 check(length(topics)>=11 && !anyDuplicated(vapply(topics,function(t)t$title,character(1))),'help provides distinct task-oriented topics')
 for(id in names(topics)) check(nchar(as.character(pc_help_body(id)))>200,paste(id,'help renders offline instructions'))
+check(all(vapply(c("delete rows","copy","clear cells","delete columns","insert right"), function(term) "tables" %in% pc_help_matches(term), logical(1))), "column, row and clipboard actions are searchable")
 check('tables' %in% pc_help_matches('paste') && 'pca' %in% pc_help_matches('PCA'),'help search finds pasting and PCA')
 check(identical(pc_help_matches('package recovery'),'recovery'),'help search matches multiple words without evaluating regular expressions')
 check(!length(pc_help_matches('no-such-help-topic')) && !length(pc_help_matches('[')),'unmatched and special-character searches return no results safely')

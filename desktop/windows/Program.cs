@@ -160,7 +160,7 @@ internal sealed class StudyWindow : Form
         Item(help, "Check for Updates…", Keys.None, () => Command("check-updates"));
         Item(help, "Show engine log", Keys.None, () => Process.Start(new ProcessStartInfo("notepad.exe") { ArgumentList = { logPath }, UseShellExecute = false }));
         Item(help, "About RDataCraft", Keys.None, () => MessageBox.Show(this,
-            "RDataCraft v0.7.1\nScientific data analysis and publication-ready figures, powered by R.\n\nGPL-3.0. Third-party notices are included in the application folder.", "About RDataCraft", MessageBoxButtons.OK, MessageBoxIcon.Information));
+            "RDataCraft v0.7.2\nScientific data analysis and publication-ready figures, powered by R.\n\nGPL-3.0. Third-party notices are included in the application folder.", "About RDataCraft", MessageBoxButtons.OK, MessageBoxIcon.Information));
         return bar;
     }
 
@@ -315,6 +315,12 @@ internal sealed class StudyWindow : Form
                     break;
                 case "ai-status":
                     await Web.CoreWebView2.ExecuteScriptAsync("Shiny.setInputValue('assistant_connection',{nonce:Date.now()},{priority:'event'})"); break;
+                case "grid-save-cancelled": savingToClose = forceSaveAs = false; break;
+                case "copy-cells":
+                    bool copied = CopyCells(data);
+                    if (!Web.IsDisposed) await Web.CoreWebView2.ExecuteScriptAsync(
+                        $"window.RDataCraftGrid?.copyResult({JsonSerializer.Serialize(copied)})");
+                    break;
                 case "vector":
                     CopyVector(data); await Send(new { type = "vector-result", ok = true, message = "Vector PDF and SVG copied." }); break;
                 case "error": Log(data.GetProperty("message").GetString()); break;
@@ -325,6 +331,22 @@ internal sealed class StudyWindow : Form
             Log(error.Message);
             try { await Send(new { type = "vector-result", ok = false, message = "The clipboard could not be updated. Use SVG or PDF export." }); } catch { }
         }
+    }
+
+    private static bool CopyCells(JsonElement data)
+    {
+        if (!data.TryGetProperty("text", out var value) || value.ValueKind != JsonValueKind.String) return false;
+        string? text = value.GetString();
+        if (string.IsNullOrEmpty(text) || text.Contains('\0')) return false;
+        try
+        {
+            // Excel reads tab-separated Unicode text with CRLF row boundaries.
+            var clipboard = new DataObject();
+            clipboard.SetData(DataFormats.UnicodeText, true, text);
+            Clipboard.SetDataObject(clipboard, true, 5, 100);
+            return true;
+        }
+        catch (ExternalException) { return false; } // Another application holds the clipboard.
     }
 
     private void CopyVector(JsonElement data)

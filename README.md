@@ -11,9 +11,11 @@ The Ubuntu `.deb` installs its compatible R 4.3 engine through Ubuntu’s packag
 manager and includes the app’s R package library; no manual R setup is needed.
 Scientific calculations run locally.
 
-**RDataCraft v0.7.1** lets you paste a rectangular range directly from Excel.
-Click a destination cell and press **⌘V** or **Ctrl+V**. The table grows to fit
-and highlights the pasted cells. One Undo restores the original range and headings.
+**RDataCraft v0.7.2** adds spreadsheet editing to the data table. Drag over
+cells, row numbers or column headers to select a range. Copy values with or
+without headers to another worksheet or Excel. Insert or delete rows and
+columns, or clear values in place. Undo reverses the entire edit. XY tables
+keep each Y series and its replicates together.
 
 RDataCraft includes background fitting, study recovery, model checks,
 curve comparisons, mixed-effects analysis, reviewed outlier flags, interpolation
@@ -102,6 +104,10 @@ P-value labels, independently of fitted curves.
    headings above numeric data. For a one-time override, choose **First pasted
    row → Data** or **Column names**. Use **Column names** for headings in
    Multiple variables tables, where automatic mode keeps all rows as data.
+   Drag to select cells, then use **Copy** or **Copy with headers** to paste
+   into Excel or another worksheet. Select row numbers or column headers to
+   insert or delete whole rows or columns. Use the pencil beside a header
+   to rename it. **Clear cells** leaves the rest of the table in place.
 2. Click the study title or table name to rename it. Choose **Analyze** and select
    a method appropriate for the study design.
 3. Review estimates, intervals, assumptions and diagnostics. Format the linked
@@ -279,7 +285,7 @@ Prepare an upload without publishing:
 
 ```sh
 python3 scripts/prepare_github.py
-python3 scripts/preflight.py --source dist/RDataCraft-0.7.1-GitHub
+python3 scripts/preflight.py --source dist/RDataCraft-0.7.2-GitHub
 ```
 
 Use the generated **source folder contents**, rather than the entire development

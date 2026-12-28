@@ -13,7 +13,7 @@ from runtime_inventory import write_notices
 from build_ai import build as build_ai
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = "0.7.1"
+VERSION = "0.7.2"
 
 
 def run(*args):
@@ -66,7 +66,7 @@ def main():
     required = ["R/background.R", "R/analysis_tools.R", "R/analysis_tools_server.R", "R/recovery.R",
                 "scripts/analysis_worker.R", "R/reproduction.R", "R/export_bundle.R", "scripts/reproduce.R",
                 "R/updates.R", "scripts/check_updates.R", "R/r_packages.R", "R/r_packages_server.R", "scripts/r_packages_worker.R", "R/advanced_r.R", "R/advanced_r_server.R", "scripts/advanced_r_worker.R", "examples/Advanced R teaching example.rdatacraft", "R/prism_xml.R", "R/prism_convert.R", "R/portable_ai.R", "R/tutorials.R", "R/prism_archive.R", "desktop/RDataCraft.swift", "R/pca.R", "R/assistant.R", "R/assistant_server.R", "www/assistant.js", "desktop/PrismXML.swift", "desktop/PrismDecode.swift",
-                "www/rdatacraft.css", "www/craft.css", "examples/xy.csv", "examples/dose-response.csv",
+                "www/rdatacraft.css", "www/craft.css", "www/grid.js", "www/rdatacraft.js", "examples/xy.csv", "examples/dose-response.csv",
                 "examples/Prism workflow improvements.rdatacraft", "examples/Figure studio.rdatacraft",
                 "R/graph_options.R", "R/layout_editor.R", "www/layout-editor.js"]
     missing = [name for name in required if not (ROOT / name).is_file()]
